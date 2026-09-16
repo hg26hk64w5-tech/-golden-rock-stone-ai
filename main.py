@@ -13,16 +13,25 @@ app = FastAPI(title="Golden Rock Stone AI", version="1.6.0")
 # survive a restart, matching the project's existing "no persistent project storage"
 # note -- it only avoids re-analysing on every read within one running session.
 _last_register = None
+
+# In-memory cache of the most recently computed cladding plan request, so a later
+# client (the AutoCAD bridge) can pull the same wall/material/fixing data the
+# website just calculated instead of asking the user to re-type it by hand.
+# Updated by both /api/cladding/plan and /api/cladding/export-dxf (either can be
+# the first call in a session), so whichever endpoint the client actually used is
+# captured. Does not survive a restart, matching this project's existing "no
+# persistent project storage" note (see _last_register above) -- it only avoids
+# re-entry within one running session.
+_last_plan_request = None
+
 MAX_UPLOAD_BYTES = 200 * 1024 * 1024
 MAX_EXPANDED_BYTES = 500 * 1024 * 1024
 MAX_MEMBER_BYTES = 50 * 1024 * 1024
 MAX_ZIP_MEMBERS = 200
 
-
 @app.get('/api/cladding/rules')
 def rules():
     return {'systems': SYSTEMS, 'workflow': WORKFLOW, 'fabrication_fields': FABRICATION_FIELDS}
-
 
 @app.get('/api/project/external-stone')
 def external_stone_register():
@@ -37,11 +46,25 @@ def external_stone_register():
     data['status'] = 'STATIC SAMPLE REGISTER (no drawings analysed yet in this session) - ' + data.get('status', '')
     return data
 
+def _remember_plan_request(request: PlanRequest) -> None:
+    global _last_plan_request
+    _last_plan_request = request.model_dump()
 
 @app.post('/api/cladding/plan')
 def cladding_plan(request: PlanRequest):
+    _remember_plan_request(request)
     return plan(request)
 
+@app.get('/api/cladding/last-plan')
+def last_plan_request():
+    """Return the most recent /api/cladding/plan or /api/cladding/export-dxf request
+    body in this running session, so a client (the AutoCAD bridge) can reuse what
+    was just calculated on the website instead of asking the user to re-enter it.
+    404 until the first such call in this session; process-memory only, like
+    _last_register above -- a fresh deploy or restart clears it."""
+    if _last_plan_request is None:
+        raise HTTPException(404, 'No cladding plan has been calculated yet in this session.')
+    return _last_plan_request
 
 def _write_temp_pdf(data: bytes, original_name: str) -> str:
     """Write PDF bytes to a temp file that KEEPS the original filename, inside a fresh
@@ -64,10 +87,8 @@ def _write_temp_pdf(data: bytes, original_name: str) -> str:
         fh.write(data)
     return tmp_path
 
-
 def _cleanup_temp_pdf(tmp_path: str) -> None:
     shutil.rmtree(os.path.dirname(tmp_path), ignore_errors=True)
-
 
 def _analyze_one_pdf(data: bytes, name: str, analysis_results: list, analysis_errors: list, original_name: str | None = None) -> dict:
     """Run analyze_pdf on one PDF's raw bytes and return its manifest entry. Shared by
@@ -93,7 +114,6 @@ def _analyze_one_pdf(data: bytes, name: str, analysis_results: list, analysis_er
         _cleanup_temp_pdf(tmp_path)
     return entry
 
-
 def _catalog_only_entry(name: str, ext: str, size_bytes: int, content_type: str | None = None) -> dict:
     entry = {'file_name': name, 'extension': ext, 'size_bytes': size_bytes,
               'status': 'RECEIVED (catalogued only - no DWG/CAD geometry reader in this release)',
@@ -101,7 +121,6 @@ def _catalog_only_entry(name: str, ext: str, size_bytes: int, content_type: str 
     if content_type is not None:
         entry['content_type'] = content_type
     return entry
-
 
 def _expand_zip(data: bytes, zip_name: str, analysis_results: list, analysis_errors: list) -> list:
     """A project is often shared as one ZIP of the whole drawing package rather than
@@ -156,7 +175,6 @@ def _expand_zip(data: bytes, zip_name: str, analysis_results: list, analysis_err
                 entries.append(_catalog_only_entry(inner_name, ext, len(member_bytes)))
     return entries
 
-
 @app.post('/api/project/upload-batch')
 async def upload_batch(files: list[UploadFile] = File(...)):
     """Accept a complete drawing package in one operation. PDFs are actually analysed
@@ -201,10 +219,10 @@ async def upload_batch(files: list[UploadFile] = File(...)):
         'note': 'PDFs, including ZIP members, were analysed for text evidence. Other formats are catalogued only; original uploaded files are not retained. Written dimensions still require CAD/site verification.',
     }
 
-
 @app.post('/api/cladding/export-dxf')
 def export_dxf(request: PlanRequest):
     from drawing_engine import to_dxf
+    _remember_plan_request(request)
     result = plan(request)
     return PlainTextResponse(to_dxf(result['drawing_package']), media_type='application/dxf', headers={'Content-Disposition':'attachment; filename=golden-rock-review-details.dxf'})
 
@@ -212,17 +230,14 @@ def export_dxf(request: PlanRequest):
 def javascript():
     return FileResponse(os.path.join(os.path.dirname(__file__), 'app.js'), media_type='text/javascript')
 
-
 @app.get("/health")
 def health():
     return {"status": "ok", "service": "Golden Rock Stone AI"}
-
 
 @app.get("/", response_class=HTMLResponse)
 def home():
     with open(os.path.join(os.path.dirname(__file__), "index.html"), "r", encoding="utf-8") as f:
         return f.read()
-
 
 @app.post("/analyze")
 async def analyze(file: UploadFile = File(...)):
