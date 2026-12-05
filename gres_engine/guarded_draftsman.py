@@ -1,0 +1,118 @@
+"""Merge checkpoint: approved rectangular walls -> preserved v2.90 drawing engine.
+
+This adapter deliberately supports a narrower contract than raw legacy code.
+Native AutoCAD and structural approval remain separate qualification gates.
+"""
+from pathlib import Path
+import re
+import math
+import tempfile
+import ezdxf
+from draftsman_core.project_io import project_from_approved_dict
+from draftsman_core.validation import validate_project
+from draftsman_core.policy import validate_wall_authority
+from architectural_massing_v290 import build_architectural_release, export_architectural_dxf
+
+
+def generate(raw, approval_lookup, output_dir, language='en'):
+    if language not in ('ar','en'):
+        raise ValueError('Supported interface languages: ar, en')
+    project = project_from_approved_dict(raw, approval_lookup)
+    rfis = validate_project(project)
+    if not rfis:
+        for wall in project.walls:
+            rfis.extend(validate_wall_authority(wall))
+    if rfis:
+        return {'status':'RFI_REQUIRED','questions':[r.question for r in rfis]}
+    walls = sorted(project.walls, key=lambda w: w.elevation)
+    if len(walls)!=4 or {w.elevation for w in walls}!={'A','B','C','D'}:
+        raise ValueError('Four explicit distinct elevations A/B/C/D required; never copy a missing elevation')
+    systems={w.fixing_system for w in walls}
+    materials={(w.material_code,w.stone_thickness_mm.value) for w in walls}
+    heights={w.max_panel_height_mm for w in walls}
+    widths={w.preferred_panel_width_mm for w in walls}
+    kerfs={w.kerf_mm for w in walls}
+    trims={w.edge_trim_mm for w in walls}
+    if (len(systems)!=1 or len(materials)!=1 or len(heights)!=1 or len(widths)!=1 or None in widths
+            or len(kerfs)!=1 or len(trims)!=1):
+        raise ValueError('Current adapter requires one selected system/material and explicit common panel limits, kerf and edge trim')
+    for v in [project.id,project.revision]:
+        if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,79}',v):
+            raise ValueError('Unsafe output identifier')
+    levels=raw.get('levels')
+    def valid_level(l):
+        if not isinstance(l,dict) or l.get('verified') is not True or not isinstance(l.get('source'),str) or not l['source'].strip():
+            return False
+        values=[l.get('y_mm'),l.get('value_m')]
+        if any(isinstance(v,bool) or not isinstance(v,(int,float)) or not math.isfinite(v) for v in values):
+            return False
+        return abs(values[0]-1000*values[1])<=.01
+    if not isinstance(levels,list) or not levels or not all(valid_level(l) for l in levels):
+        raise ValueError('Source-bound consistent level values in m and mm required')
+    # User communication may be Arabic; CAD labels remain English/ASCII.
+    labels=[project.name,project.drawing_prefix]+[l.get('name','') for l in levels]
+    for wall in walls:
+        labels += [wall.id,wall.material_code]+[o.id for o in wall.openings]
+    if any(not isinstance(s,str) or not s.strip() or len(s)>160 or
+           any(ord(c)<32 or ord(c)>126 or c in '\\{}' for c in s) for s in labels):
+        raise ValueError('CAD labels require plain English/ASCII without control or formatting codes')
+    def opening(o):
+        return dict(id=o.id,x=o.x.value,y=o.y.value,width=o.width.value,height=o.height.value,verified=True)
+    facades=[dict(id=w.elevation,name=w.id,verified=True,
+        outline=[(0,0),(w.width.value,0),(w.width.value,w.height.value),(0,w.height.value)],
+        openings=[opening(o) for o in w.openings],features=[]) for w in walls]
+    w=walls[0]
+    legacy=dict(project_name=project.name,zone_id=project.id,drawing_ref=project.drawing_prefix,
+        revision=project.revision,wall_width_mm=w.width.value,wall_height_mm=w.height.value,
+        geometry_verified=True,plan_verified=True,elevation_verified=True,section_verified=True,
+        material=dict(name=w.material_code,thickness_mm=w.stone_thickness_mm.value),
+        levels=levels,facades=facades,openings=facades[0]['openings'],interfaces=[],
+        available_slab_width_mm=w.preferred_panel_width_mm,panel_max_height_mm=w.max_panel_height_mm,
+        kerf_mm=w.kerf_mm,edge_trim_mm=w.edge_trim_mm)
+    pkg=build_architectural_release(legacy,w.fixing_system)
+    if pkg['blockers']:
+        return {'status':'RFI_REQUIRED','questions':pkg['blockers']}
+    from panel_quality import audit_panels
+    geometry_qa=audit_panels(pkg,walls)
+    if not geometry_qa['passed']:
+        return dict(status='QA_FAILED',release_ready=False,geometry_qa=geometry_qa)
+    for sheet in pkg['sheet_contract']:
+        sheet['scale']='NTS - DRAFT'
+    # Legacy plan uses first wall only, not a reconstructed building plan.
+    pkg['sheet_contract'][0]['title']='SCHEMATIC ONLY - PLAN UNRESOLVED'
+    pkg['project_identity']['project_name']='DRAFT / '+project.name
+    from coordination import add_section_rfis, build_register, annotate
+    coordination=build_register(raw)
+    from project_details import compile_package, annotate_package
+    detail_package=compile_package(raw, pkg)
+    add_section_rfis(coordination, detail_package)
+    target=Path(output_dir)/f'{project.id}_{project.revision}_DRAFT.dxf'
+    target.parent.mkdir(parents=True,exist_ok=True)
+    if target.exists():
+        raise FileExistsError('Output revision already exists; select a new revision or output directory')
+    # Audit a private candidate before publishing. Exclusive creation prevents overwrites.
+    with tempfile.TemporaryDirectory(dir=target.parent) as stage:
+        candidate=Path(stage)/'candidate.dxf'
+        export_architectural_dxf(pkg,str(candidate))
+        doc=ezdxf.readfile(candidate)
+        annotate(doc, coordination)
+        annotate_package(doc, detail_package)
+        doc.saveas(candidate)
+        doc=ezdxf.readfile(candidate);audit=doc.audit()
+        if audit.errors or audit.fixes:
+            return dict(status='QA_FAILED',release_ready=False,
+                        audit_errors=len(audit.errors),audit_fixes=len(audit.fixes))
+        with target.open('xb') as published:
+            published.write(candidate.read_bytes())
+    from operator_messages import describe
+    return dict(status='QA_FAILED' if audit.errors or audit.fixes else 'CAD_GENERATED',
+        message=describe('CAD_GENERATED',language),interface_language=language,cad_language='en',
+        engine_version='2.93',geometry_qa=geometry_qa,coordination=coordination,
+        detail_package=detail_package,
+        dxf=str(target),audit_errors=len(audit.errors),audit_fixes=len(audit.fixes),
+        layouts={l.name:len(l) for l in doc.layouts},
+        release_ready=False,blockers=['PLAN_RECONSTRUCTION_PENDING','DETAILS_NOT_PROJECT_APPROVED',
+        'VISUAL_QA_PENDING','AUTOCAD_ACCEPTANCE_PENDING'] +
+        (['INTERFACE_DATA_MISSING'] if coordination['open_count'] else []) +
+        (['SECTION_DETAILS_PENDING'] if coordination['section_rfi_count'] else []),
+        approval_id=raw['approval_id'])

@@ -1,0 +1,183 @@
+"""Source-bound U-channel coordination sections and panel schedule (draft only).
+
+Full-size blocks contain only verified section geometry. Display extents are graphic,
+not manufacturing dimensions. Anchors, pins and load design remain explicit holds.
+"""
+import hashlib
+from coordination import _usable, _plain
+
+GEOMETRY_FIELDS=('joint_mm','frame_offset_mm','frame_depth_mm','frame_width_mm','return_depth_mm')
+FIXING_FIELDS=('cavity_mm','channel_width_mm','channel_depth_mm','channel_gauge_mm','channel_clearance_mm')
+
+
+def compile_package(raw, pkg):
+    details=[];rows=[];cursor=0
+    models={m['facade']['id']:m for m in pkg['facade_models']}
+    for wall in sorted(raw['walls'],key=lambda w:w['elevation']):
+        panels=models[wall['elevation']]['panelization']['panels']
+        fix=wall.get('installation',{})
+        if not isinstance(fix,dict):raise ValueError('installation must be an object')
+        if 'secondary_frame' in fix and fix['secondary_frame'] is not False:raise ValueError('Secondary frame is excluded by this U-channel detail contract')
+        for op in wall.get('openings',[]):
+            base_data=op.get('termination',{});kind=op.get('kind','OPENING').upper()
+            sections=base_data.get('sections',{})
+            if not isinstance(sections,dict):raise ValueError('termination.sections must be an object')
+            allowed={'JAMB_LEFT','JAMB_RIGHT','HEAD','SILL','THRESHOLD','BASE'}
+            if set(sections)-allowed:raise ValueError('Unknown termination section name')
+            if any(not isinstance(v,dict) for v in sections.values()):raise ValueError('Each termination section must be an object')
+            bottom={'WINDOW':'SILL','DOOR':'THRESHOLD','GLASS':'BASE'}.get(kind,'BASE')
+            for side in ('JAMB_LEFT','JAMB_RIGHT','HEAD',bottom):
+                data={**base_data,**sections.get(side,{})}
+                needed=list(GEOMETRY_FIELDS)
+                if side in ('SILL','THRESHOLD'):needed+=['sill_fall_mm']
+                if side=='THRESHOLD':needed+=['threshold_level_mm']
+                missing=['termination.'+f for f in needed if not _usable(f,data.get(f))]
+                missing+=['installation.'+f for f in FIXING_FIELDS if not _usable(f,fix.get(f))]
+                if not _usable('sealant',data.get('sealant')):missing+=['termination.sealant']
+                if not _usable('waterproofing',data.get('waterproofing')):missing+=['termination.waterproofing']
+                if kind not in ('WINDOW','DOOR','GLASS'):missing+=['SUPPORTED_INTERFACE_TYPE']
+                if side=='BASE':missing+=['GLASS_BASE_DETAIL_REQUIRED']
+                if wall['fixing_system']!='U_CHANNEL':missing+=['SYSTEM_DETAIL_NOT_IMPLEMENTED']
+                values={f:d['value'] for f in needed if _usable(f,(d:=data.get(f)))}
+                values.update({f:d['value'] for f in FIXING_FIELDS if _usable(f,(d:=fix.get(f)))})
+                positive=[f for f in (*GEOMETRY_FIELDS,*FIXING_FIELDS) if f not in ('frame_offset_mm','channel_clearance_mm')]
+                for f in positive:
+                    if f in values and values[f]<=0:missing+=['POSITIVE_'+f]
+                if all(f in values for f in FIXING_FIELDS):
+                    if 2*values['channel_gauge_mm']>=min(values['channel_width_mm'],values['channel_depth_mm']):missing+=['CHANNEL_GAUGE_CONFLICT']
+                    if values['channel_clearance_mm']+values['channel_depth_mm']>values['cavity_mm']:missing+=['CHANNEL_CAVITY_CONFLICT']
+                if 'return_depth_mm' in values and values['return_depth_mm']<=wall['stone_thickness_mm']:missing+=['RETURN_DEPTH_CONFLICT']
+                if all(f in values for f in ('frame_offset_mm','frame_depth_mm','return_depth_mm')):
+                    if values['frame_offset_mm']<0 or values['frame_offset_mm']+values['frame_depth_mm']>values['return_depth_mm']:missing+=['FRAME_RETURN_CONFLICT']
+                if 'sill_fall_mm' in values and 'return_depth_mm' in values:
+                    if values['sill_fall_mm'] > values['return_depth_mm']:
+                        missing.append('SILL_FALL_CONFLICT')
+                if side in ('SILL','THRESHOLD') and all(f in values for f in ('sill_fall_mm','joint_mm','frame_depth_mm','return_depth_mm')) and values['return_depth_mm']>0:
+                    if values['joint_mm']<=values['sill_fall_mm']*values['frame_depth_mm']/values['return_depth_mm']:
+                        missing+=['FRAME_SILL_CLEARANCE_CONFLICT']
+                token=hashlib.sha256((raw['id']+'\0'+wall['id']+'\0'+op['id']+'\0'+side).encode()).hexdigest()[:12].upper()
+                x,y,w,h=op['x'],op['y'],op['width'],op['height'];tol=wall.get('kerf_mm',0)/2+.01
+                adjacent=[]
+                for panel in panels:
+                    a,b,A,B=panel['bbox_mm']
+                    touches=(abs(A-x)<=tol and min(B,y+h)>max(b,y)) if side=='JAMB_LEFT' else ((abs(a-x-w)<=tol and min(B,y+h)>max(b,y)) if side=='JAMB_RIGHT' else ((abs(b-y-h)<=tol and min(A,x+w)>max(a,x)) if side=='HEAD' else (abs(B-y)<=tol and min(A,x+w)>max(a,x))))
+                    if touches:adjacent.append(panel['id'])
+                pt={'JAMB_LEFT':(cursor+x,y+h/2),'JAMB_RIGHT':(cursor+x+w,y+h/2),'HEAD':(cursor+x+w/2,y+h)}.get(side,(cursor+x+w/2,y))
+                details.append(dict(id='D-'+token,wall_id=wall['id'],opening_id=op['id'],side=side,
+                    missing=sorted(set(missing)),status='RFI_REQUIRED' if missing else 'COORDINATION_DRAFT',
+                    values=values,stone_thickness_mm=wall['stone_thickness_mm'],point_mm=pt,panel_ids=adjacent,
+                    sources={**{('termination.sections.'+side+'.' if f in sections.get(side,{}) else 'termination.')+f:data[f]['source'] for f in needed+['sealant','waterproofing'] if _usable(f,data.get(f))},
+                             **{'installation.'+f:fix[f]['source'] for f in FIXING_FIELDS if _usable(f,fix.get(f))}},
+                    holds=['FIXING_CONNECTION_DESIGN_PENDING','STRUCTURAL_REVIEW_PENDING','EDGE_AND_GROOVE_DESIGN_PENDING']))
+        for p in panels:
+            x,y,X,Y=p['bbox_mm']
+            rows.append(dict(panel_id=p['id'],wall_id=wall['id'],material=wall['material_code'],
+                width_mm=X-x,height_mm=Y-y,thickness_mm=wall['stone_thickness_mm'],quantity=1,
+                area_m2=(X-x)*(Y-y)/1e6,
+                detail_ids=[d['id'] for d in details if p['id'] in d['panel_ids'] and d['wall_id']==wall['id']],
+                status='DRAFT_NOT_FOR_CUTTING'))
+        cursor+=wall['width']+2000
+    return dict(details=details,panels=rows,panel_count=len(rows),
+        face_area_m2=sum(r['area_m2'] for r in rows),
+        ready_detail_count=sum(d['status']=='COORDINATION_DRAFT' for d in details),
+        material_policy='HOT_DIP_GALVANIZED_STEEL; NO SECONDARY FRAME',
+        schedule_scope='Facade face panels only; returns, copings, grooves and fabrication waste excluded.',
+        allowance_note='Legacy kerf_mm is a panel joint inset, not saw-blade compensation. Separate horizontal/vertical joints pending.',
+        fabrication_ready=False)
+
+
+def _rect(space,x,y,w,h,layer):
+    space.add_lwpolyline([(x,y),(x+w,y),(x+w,y+h),(x,y+h)],close=True,dxfattribs={'layer':layer})
+
+
+def _dim(space,p1,p2,base,angle=0):
+    space.add_linear_dim(base=base,p1=p1,p2=p2,angle=angle,
+        override={'dimtxt':11,'dimasz':3,'dimexo':1,'dimexe':2,'dimdec':2,'dimtad':1},
+        dxfattribs={'layer':'GR-SECTION-DIM'}).render()
+
+
+def draw_section(block,d):
+    v=d['values'];t=d['stone_thickness_mm'];depth=v['return_depth_mm'];j=v['joint_mm']
+    span=max(180,v['channel_width_mm']*3) # graphic cropped extent, intentionally not dimensioned
+    sill=d['side'] in ('SILL','THRESHOLD');sgn=-1 if sill else 1
+    _rect(block,0,0,t,sgn*span,'GR-SECTION-STONE')
+    if sill:
+        fall=v['sill_fall_mm']
+        block.add_lwpolyline([(0,0),(depth,fall),(depth,t+fall),(0,t)],close=True,dxfattribs={'layer':'GR-SECTION-STONE'})
+        fy=t+fall*v['frame_offset_mm']/depth+j
+        _dim(block,(0,t),(depth,t+fall),(0,t+fall+v['frame_width_mm']+45))
+    else:
+        _rect(block,t,0,depth-t,t,'GR-SECTION-STONE');fy=-j-v['frame_width_mm']
+        _dim(block,(0,0),(depth,0),(0,-j-v['frame_width_mm']-25))
+    fx=v['frame_offset_mm']
+    _rect(block,fx,fy,v['frame_depth_mm'],v['frame_width_mm'],'GR-SECTION-FRAME')
+    edge=t+v['sill_fall_mm']*fx/depth if sill else 0
+    frame_edge=fy if sill else fy+v['frame_width_mm']
+    _dim(block,(fx,edge),(fx,frame_edge),(-20,edge),90)
+    block.add_line((fx,edge),(fx,frame_edge),dxfattribs={'layer':'GR-SECTION-SEALANT'})
+    # The adjacent frame profile is its specified bounding section, not a fabricated extrusion.
+    cx=t+v['channel_clearance_mm'];cy=sgn*span*.55
+    cw=v['channel_width_mm'];cd=v['channel_depth_mm'];g=v['channel_gauge_mm']
+    pts=[(cx,cy-cw/2),(cx+cd,cy-cw/2),(cx+cd,cy+cw/2),(cx,cy+cw/2),
+         (cx,cy+cw/2-g),(cx+cd-g,cy+cw/2-g),(cx+cd-g,cy-cw/2+g),(cx,cy-cw/2+g)]
+    block.add_lwpolyline(pts,close=True,dxfattribs={'layer':'GR-SECTION-CHANNEL'})
+    sx=t+v['cavity_mm']
+    block.add_line((sx,sgn*40),(sx,sgn*(span+15)),dxfattribs={'layer':'GR-SECTION-SUBSTRATE'})
+    # Symbolic waterproofing line at the substrate; no invented coating thickness.
+    block.add_line((sx-1,sgn*40),(sx-1,sgn*(span+15)),dxfattribs={'layer':'GR-SECTION-WATERPROOF'})
+    block.add_line((0,sgn*span),(t,sgn*span),dxfattribs={'layer':'GR-SECTION-BREAK'})
+    _dim(block,(0,sgn*span),(t,sgn*span),(0,sgn*(span+20)))
+    _dim(block,(t,sgn*(span+10)),(sx,sgn*(span+10)),(0,sgn*(span+40)))
+    _dim(block,(cx,cy-cw/2),(cx+cd,cy-cw/2),(0,cy-cw/2-15))
+    block.add_text('SECTION EXTENT CROPPED',height=3,dxfattribs={'layer':'GR-SECTION-NOTE','insert':(0,sgn*(span+60))})
+
+
+def annotate_package(doc, package):
+    from ezdxf import bbox
+    colors={'STONE':7,'FRAME':3,'CHANNEL':1,'SUBSTRATE':8,'WATERPROOF':4,'DIM':2,'BREAK':8,'NOTE':7,'RFI':6,'LINK':5,'SEALANT':6}
+    for name,color in colors.items():
+        layer='GR-SECTION-'+name
+        if layer not in doc.layers:doc.layers.add(layer,color=color)
+    m=doc.modelspace();sheet=None
+    for i,d in enumerate(package['details']):
+        if i%4==0:
+            sheet=doc.layouts.new(f'DT-{i//4+1:03d}');sheet.page_setup(size=(420,297),margins=(10,10,10,10))
+            sheet.add_text('U-CHANNEL INTERFACES / COORDINATION DRAFT',height=4,dxfattribs={'insert':(10,275),'layer':'GR-SECTION-NOTE'})
+            sheet.add_text('HDG STEEL / NO SECONDARY FRAME / NOT FOR CONSTRUCTION',height=2.5,dxfattribs={'insert':(10,265),'layer':'GR-SECTION-RFI'})
+            sheet.add_text('Black: stone | Red: U-channel | Green: frame envelope | Cyan: waterproofing | Magenta: sealant/RFI',height=2,dxfattribs={'insert':(10,259)})
+        d['sheet']=sheet.name;d['view']=i%4+1
+        x=10+(i%2)*200;y=140-(i%4//2)*120
+        _rect(sheet,x,y,190,115,'GR-SECTION-NOTE')
+        title=f"{d['view']} | {d['side']} | {d['opening_id']}"
+        sheet.add_mtext(title,dxfattribs={'insert':(x+4,y+111),'width':182,'char_height':2.7})
+        sheet.add_text(d['id'],height=2,dxfattribs={'insert':(x+4,y+98)})
+        if d['missing']:
+            sheet.add_mtext('RFI - GEOMETRY WITHHELD\\P'+', '.join(d['missing']),dxfattribs={'insert':(x+5,y+87),'width':178,'char_height':2.5,'layer':'GR-SECTION-RFI'})
+        else:
+            block=doc.blocks.new(d['id']);draw_section(block,d)
+            bounds=bbox.extents(block);width=bounds.size.x;height=bounds.size.y;scale=min(80/width,66/height)
+            sheet.add_blockref(block.name,(x+8-bounds.extmin.x*scale,y+27-bounds.extmin.y*scale),dxfattribs={'xscale':scale,'yscale':scale})
+            m.add_blockref(block.name,((i%4)*1000,-4000-(i//4)*1000))
+            v=d['values']
+            summary=[f"Stone: {d['stone_thickness_mm']:g} mm",f"Joint: {v['joint_mm']:g} mm",f"Return: {v['return_depth_mm']:g} mm",f"Frame offset: {v['frame_offset_mm']:g} mm",f"Frame: {v['frame_depth_mm']:g} x {v['frame_width_mm']:g}",f"Cavity: {v['cavity_mm']:g} mm",f"U: {v['channel_width_mm']:g} x {v['channel_depth_mm']:g} x {v['channel_gauge_mm']:g}"]
+            if 'sill_fall_mm' in v:summary.append(f"Fall: {v['sill_fall_mm']:g} mm outward")
+            if 'threshold_level_mm' in v:summary.append(f"Threshold level: {v['threshold_level_mm']:g} mm")
+            for n,line in enumerate(summary):sheet.add_text(line,height=2.3,dxfattribs={'insert':(x+96,y+88-n*7)})
+            sheet.add_text('DISPLAY NTS / BLOCK 1:1 mm',height=2,dxfattribs={'insert':(x+4,y+17)})
+        sheet.add_text('Fixing connections / edge machining: design pending',height=2,dxfattribs={'insert':(x+4,y+9),'layer':'GR-SECTION-RFI'})
+        px,py=d['point_mm'];side=d['side'];dx=-150 if side=='JAMB_LEFT' else 150
+        dy=100 if side=='HEAD' else (-140 if side in ('SILL','THRESHOLD','BASE') else 80)
+        layer='GR-SECTION-RFI' if d['missing'] else 'GR-SECTION-LINK'
+        m.add_line((px,py),(px+dx,py+dy),dxfattribs={'layer':layer})
+        m.add_text(f"{d['sheet']}/{d['view']}",height=25,dxfattribs={'insert':(px+dx,py+dy),'layer':layer})
+    # Referenced face panel list shares the exact panel IDs and dimensions drawn by the engine.
+    for start in range(0,len(package['panels']),25):
+        lay=doc.layouts.new(f'CL-{start//25+1:03d}');lay.page_setup(size=(420,297),margins=(10,10,10,10))
+        lay.add_text('FACE PANEL SCHEDULE - DRAFT / NOT FOR CUTTING',height=4,dxfattribs={'insert':(10,274),'layer':'GR-SECTION-RFI'})
+        lay.add_text('ID | WALL | WIDTH x HEIGHT x THICKNESS mm | QTY | AREA m2',height=3,dxfattribs={'insert':(10,261)})
+        for n,row in enumerate(package['panels'][start:start+25]):
+            # IDs/materials are available verbatim in JSON; bound long CAD labels to cell width.
+            label=f"{row['panel_id']} | {row['wall_id']} | {row['width_mm']:.3f} x {row['height_mm']:.3f} x {row['thickness_mm']:g} | 1 | {row['area_m2']:.6f}"
+            lay.add_mtext(label,dxfattribs={'insert':(10,250-n*8),'width':385,'char_height':2.4})
+        lay.add_text('Face panels only. Returns / copings / grooves / waste excluded.',height=2.5,dxfattribs={'insert':(10,29)})
+        lay.add_text('Saw compensation and separate horizontal/vertical joints require review.',height=2.5,dxfattribs={'insert':(10,19),'layer':'GR-SECTION-RFI'})
