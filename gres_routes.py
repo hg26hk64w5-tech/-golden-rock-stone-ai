@@ -45,6 +45,7 @@ if str(_ENGINE_DIR) not in sys.path:
 
 from gres_approval_store import ApprovalStore, ApprovalError  # noqa: E402
 import auth  # noqa: E402
+import gres_picks  # noqa: E402
 from gres_models import GresProjectSubmission  # noqa: E402
 from guarded_draftsman import generate as guarded_generate  # noqa: E402
 
@@ -150,3 +151,42 @@ def download_shop_drawing(project_id: str, revision: str):
     if not target.is_file():
         raise HTTPException(status_code=404, detail="No generated DXF for this project/revision")
     return FileResponse(str(target), media_type="application/dxf", filename=target.name)
+
+
+# --- geometry picked in AutoCAD (add-in GRPICKWALL / GRPICKOPENING) ---------------------------
+def _picks_call(fn):
+    try:
+        return fn()
+    except gres_picks.PickError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/picks/wall")
+def pick_wall(body: dict, user: dict = Depends(auth.require_roles("engineer", "reviewer", "admin"))):
+    """Store one rectangular wall elevation picked in AutoCAD, with its drawing source."""
+    return _picks_call(lambda: gres_picks.get_store().put_wall(user["id"], auth.actor_label(user), body))
+
+
+@router.post("/picks/opening")
+def pick_opening(body: dict, user: dict = Depends(auth.require_roles("engineer", "reviewer", "admin"))):
+    """Store one opening picked in AutoCAD, relative to its wall's lower-left corner."""
+    return _picks_call(lambda: gres_picks.get_store().put_opening(user["id"], auth.actor_label(user), body))
+
+
+@router.get("/picks")
+def picks_draft(user: dict = Depends(auth.require_roles("engineer", "reviewer", "admin"))):
+    """The signed-in user's picked geometry, shaped as GRES walls/openings."""
+    return _picks_call(lambda: gres_picks.get_store().draft(user["id"]))
+
+
+@router.delete("/picks/wall/{wall_id}")
+def picks_delete_wall(wall_id: str, user: dict = Depends(auth.require_roles("engineer", "reviewer", "admin"))):
+    if not _picks_call(lambda: gres_picks.get_store().delete_wall(user["id"], wall_id)):
+        raise HTTPException(status_code=404, detail="wall not picked")
+    return {"deleted": wall_id}
+
+
+@router.delete("/picks")
+def picks_clear(user: dict = Depends(auth.require_roles("engineer", "reviewer", "admin"))):
+    _picks_call(lambda: gres_picks.get_store().clear(user["id"]))
+    return {"cleared": True}

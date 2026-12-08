@@ -45,6 +45,10 @@ class AuthEnv:
         auth.set_store(self.store)
         gres_routes._store = ApprovalStore(Path(self._tmp.name) / 'approvals.json')
         gres_routes.OUTPUT_DIR = Path(self._tmp.name) / 'gres_output'
+        import gres_picks
+        self._saved_picks = (gres_picks.PICKS_DIR, gres_picks._store)
+        gres_picks.PICKS_DIR = Path(self._tmp.name) / 'picks'
+        gres_picks._store = gres_picks.PickStore(gres_picks.PICKS_DIR)
         auth.reset_lockouts()
         main.reset_user_caches()
         self.store.create_user(self.engineer[0], 'Eli Engineer', 'engineer', self.engineer[1])
@@ -55,6 +59,8 @@ class AuthEnv:
     def __exit__(self, *exc):
         self.auth.set_store(self._saved[0])
         self.gres.OUTPUT_DIR, self.gres._store = self._saved[1], self._saved[2]
+        import gres_picks
+        gres_picks.PICKS_DIR, gres_picks._store = self._saved_picks
         self.auth.reset_lockouts()
         self.main.reset_user_caches()
         self._tmp.cleanup()
