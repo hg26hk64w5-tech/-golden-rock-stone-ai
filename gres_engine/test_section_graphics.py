@@ -144,3 +144,52 @@ class SheetLegibility(unittest.TestCase):
                 ext = bbox.extents(e for e in lay if e.dxftype() != 'VIEWPORT')
                 self.assertGreaterEqual(ext.extmin.x, -0.01, lay.name); self.assertLessEqual(ext.extmax.x, 400.01, lay.name)
                 self.assertGreaterEqual(ext.extmin.y, -0.01, lay.name); self.assertLessEqual(ext.extmax.y, 277.01, lay.name)
+
+
+class RightJambMirrored(unittest.TestCase):
+    """Seen in real AutoCAD: JAMB_RIGHT was drawn identical to JAMB_LEFT. A right jamb is its
+    mirror image: return points the other way, labels on the other side, text still readable."""
+    @classmethod
+    def setUpClass(cls):
+        cls.r, cls.doc = _generate(detailed_fixture())
+        cls.d = {d['side']: d for d in cls.r['detail_package']['details']}
+
+    def extents(self, side, layer):
+        from ezdxf import bbox
+        b = self.doc.blocks[self.d[side]['id']]
+        return bbox.extents(e for e in b if e.dxf.layer == layer)
+
+    def test_stone_return_points_the_other_way(self):
+        left, right = self.extents('JAMB_LEFT', 'GR-SECTION-STONE'), self.extents('JAMB_RIGHT', 'GR-SECTION-STONE')
+        self.assertAlmostEqual(left.extmin.x, 0, 3)
+        self.assertAlmostEqual(right.extmax.x, 0, 3)
+        self.assertAlmostEqual(right.extmin.x, -left.extmax.x, 3)
+
+    def test_labels_on_the_opposite_side_and_readable(self):
+        geo = self.extents('JAMB_RIGHT', 'GR-SECTION-STONE')
+        b = self.doc.blocks[self.d['JAMB_RIGHT']['id']]
+        labels = [e for e in b.query('TEXT') if e.dxf.layer == 'GR-SECTION-LABEL']
+        self.assertTrue(labels)
+        for t in labels:
+            self.assertLess(t.dxf.align_point.x if t.dxf.halign else t.dxf.insert.x, geo.extmin.x)
+            self.assertEqual(t.dxf.get('text_generation_flag', 0), 0)  # not mirrored / backwards
+
+    def test_same_verified_dimensions_as_left(self):
+        def dims(side):
+            b = self.doc.blocks[self.d[side]['id']]
+            return sorted(round(e.get_measurement(), 2) for e in b.query('DIMENSION'))
+        self.assertEqual(dims('JAMB_LEFT'), dims('JAMB_RIGHT'))
+
+
+class RightJambHatchSpacing(unittest.TestCase):
+    """Mirroring stretched the hatch spacing ~4x on JAMB_RIGHT (substrate looked half-empty)."""
+    def test_same_pattern_spacing_as_left(self):
+        r, doc = _generate(detailed_fixture())
+        d = {x['side']: x for x in r['detail_package']['details']}
+        def spacing(side):
+            out = {}
+            for h in doc.blocks[d[side]['id']].query('HATCH'):
+                if h.pattern:
+                    out[h.dxf.layer] = [round(abs(l.offset[0]) + abs(l.offset[1]), 3) for l in h.pattern.lines]
+            return out
+        self.assertEqual(spacing('JAMB_LEFT'), spacing('JAMB_RIGHT'))

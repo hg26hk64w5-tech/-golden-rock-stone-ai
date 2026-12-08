@@ -119,12 +119,15 @@ LABEL_H=12   # block units; plots >= 1.8 mm at the DT sheet scale (see SheetLegi
 TITLE_H=18
 
 
-def _label(block,target,text,anchor,height=LABEL_H):
-    """Leader from the target point to a label anchor; text sits after the elbow."""
-    tx,ty=anchor
-    block.add_lwpolyline([target,(tx-12,ty),(tx,ty)],dxfattribs={'layer':'GR-SECTION-LEADER'})
+def _label(block,target,text,anchor,height=LABEL_H,right=False):
+    """Leader from the target point to a label anchor; text sits after the elbow.
+    right=True: labels on the left of the drawing, text right-aligned to the elbow."""
+    from ezdxf.enums import TextEntityAlignment
+    tx,ty=anchor;k=-1 if right else 1
+    block.add_lwpolyline([target,(tx-12*k,ty),(tx,ty)],dxfattribs={'layer':'GR-SECTION-LEADER'})
     block.add_circle(target,1.2,dxfattribs={'layer':'GR-SECTION-LEADER'})
-    block.add_text(text,height=height,dxfattribs={'layer':'GR-SECTION-LABEL','insert':(tx+3,ty-height/2)})
+    t=block.add_text(text,height=height,dxfattribs={'layer':'GR-SECTION-LABEL'})
+    t.set_placement((tx+3*k,ty-height/2),align=TextEntityAlignment.RIGHT if right else TextEntityAlignment.LEFT)
 
 
 TITLES={'JAMB_LEFT':'SECTION: TYPICAL {k} JAMB DETAIL (LEFT)','JAMB_RIGHT':'SECTION: TYPICAL {k} JAMB DETAIL (RIGHT)',
@@ -145,6 +148,8 @@ def draw_section(block,d):
     span=max(180,v['channel_width_mm']*3) # graphic cropped extent, intentionally not dimensioned
     sill=d['side'] in ('SILL','THRESHOLD');sgn=-1 if sill else 1
     sx=t+v['cavity_mm'];sub_w=200
+    dims=[]
+    mirror=d['side']=='JAMB_RIGHT'  # a right jamb is the left jamb's mirror image
     # --- stone face + return (filled, like the reference's orange stone)
     face=[(0,0),(t,0),(t,sgn*span),(0,sgn*span)]
     block.add_lwpolyline(face,close=True,dxfattribs={'layer':'GR-SECTION-STONE'});_fill(block,face,'GR-SECTION-STONE',30)
@@ -152,11 +157,11 @@ def draw_section(block,d):
         fall=v['sill_fall_mm']
         ret=[(0,0),(depth,fall),(depth,t+fall),(0,t)]
         fy=t+fall*v['frame_offset_mm']/depth+j
-        _dim(block,(0,t),(depth,t+fall),(0,t+fall+v['frame_width_mm']+45))
+        dims.append(((0,t),(depth,t+fall),(0,t+fall+v['frame_width_mm']+45)))
         sub=[(sx,-15),(sx+sub_w,-15),(sx+sub_w,-span),(sx,-span)]
     else:
         ret=[(t,0),(depth,0),(depth,t),(t,t)];fy=-j-v['frame_width_mm']
-        _dim(block,(0,0),(depth,0),(0,-j-v['frame_width_mm']-25))
+        dims.append(((0,0),(depth,0),(0,-j-v['frame_width_mm']-25)))
         sub=[(sx,t+15),(sx+sub_w,t+15),(sx+sub_w,span),(sx,span)]
     block.add_lwpolyline(ret,close=True,dxfattribs={'layer':'GR-SECTION-STONE'});_fill(block,ret,'GR-SECTION-STONE',30)
     # --- substrate (hatched, graphic extent) and waterproofing on its face
@@ -171,7 +176,7 @@ def draw_section(block,d):
     _fill(block,frame,'GR-SECTION-FRAME',3,'ANSI37',1.5)
     edge=t+v['sill_fall_mm']*fx/depth if sill else 0
     frame_edge=fy if sill else fy+v['frame_width_mm']
-    _dim(block,(fx,edge),(fx,frame_edge),(-20,edge),90)
+    dims.append(((fx,edge),(fx,frame_edge),(-20,edge),90))
     block.add_line((fx,edge),(fx,frame_edge),dxfattribs={'layer':'GR-SECTION-SEALANT'})
     block.add_circle((fx+3,(edge+frame_edge)/2),max(1.5,abs(frame_edge-edge)/2.5),dxfattribs={'layer':'GR-SECTION-SEALANT'})
     # --- U-channel (exact profile from data) + spring nut and bolt (symbolic, design pending)
@@ -194,9 +199,19 @@ def draw_section(block,d):
                 _fill(block,band,'GR-SECTION-INSULATION',51)
     # --- existing verified dimensions
     block.add_line((0,sgn*span),(t,sgn*span),dxfattribs={'layer':'GR-SECTION-BREAK'})
-    _dim(block,(0,sgn*span),(t,sgn*span),(0,sgn*(span+20)))
-    _dim(block,(t,sgn*(span+10)),(sx,sgn*(span+10)),(0,sgn*(span+40)))
-    _dim(block,(cx,cy-cw/2),(cx+cd,cy-cw/2),(0,cy-cw/2-15))
+    dims.append(((0,sgn*span),(t,sgn*span),(0,sgn*(span+20))))
+    dims.append(((t,sgn*(span+10)),(sx,sgn*(span+10)),(0,sgn*(span+40))))
+    dims.append(((cx,cy-cw/2),(cx+cd,cy-cw/2),(0,cy-cw/2-15)))
+    if mirror:
+        from ezdxf.math import Matrix44
+        flip=Matrix44.scale(-1,1,1)
+        for e in list(block):
+            pat=(e.dxf.pattern_name,e.dxf.pattern_scale,e.dxf.color) if e.dxftype()=='HATCH' and e.pattern else None
+            e.transform(flip)
+            if pat:e.set_pattern_fill(pat[0],color=pat[2],scale=pat[1])  # transform stretches pattern spacing
+    mx=(lambda p:(-p[0],p[1])) if mirror else (lambda p:p)
+    for p1,p2,base,*ang in dims:
+        _dim(block,mx(p1),mx(p2),mx(base),*ang)
     # --- labels with leaders (text on the right of the substrate, top to bottom)
     kind=d.get('opening_kind','OPENING')
     specs=d.get('specs',{})
@@ -213,9 +228,9 @@ def draw_section(block,d):
     ys=[p[1] for p,_ in labels]+[sgn*span,fy,fy+v['frame_width_mm']]
     top,bottom=max(ys)+20,min(ys)-20
     step=(top-bottom)/max(len(labels)-1,1)
-    lx=sx+sub_w+60
+    lx=-(sx+sub_w+60) if mirror else sx+sub_w+60
     for n,(target,text) in enumerate(sorted(labels,key=lambda l:-l[0][1])):
-        _label(block,target,text,(lx,top-n*step))
+        _label(block,mx(target),text,(lx,top-n*step),right=mirror)
     # --- title bubble (reference: circle + 'SECTION: ...' + NTS)
     from ezdxf import bbox
     ext=bbox.extents(block);ty=ext.extmin.y-50
