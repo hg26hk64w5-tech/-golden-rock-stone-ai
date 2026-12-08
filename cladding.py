@@ -289,7 +289,19 @@ def plan(p: PlanRequest):
         {'id':'ENG-11','item':'MEP, glazing, doors, roof, balustrade and lightning protection coordination','status':'RFI_REQUIRED'},
         {'id':'ENG-12','item':'Revision history, engineer comments, as-built and maintenance access','status':'REVIEW_REQUIRED'},
     ]
-    result = {'status':status,'fabrication_released':False,'workflow':WORKFLOW,'zone':p.zone,'system':SYSTEMS.get(p.system),'rules':rules,'engineering_checklist':engineering_checklist,'setting_out':setting,'fixing_details':fixing,'fixing_layout':fixing_layout,'layout':layout,'shop_drawing':{'status':'PRELIMINARY — NOT FOR FABRICATION','panels':panels,'detail_sheet':detail_sheet,'fixing_layout':fixing_layout,'engineering_checklist':engineering_checklist,'u_channel_detail':u_channel_detail},'detail_sheet':detail_sheet,'u_channel_detail':u_channel_detail,'cutting_list':{'status':'PRELIMINARY — NOT FOR FABRICATION','items':panels},'quantity_takeoff':{'status':'PRELIMINARY','gross_wall_m2':area,'stone_net_m2':sum(x['width_mm']*x['height_mm'] for x in panels)/1e6 if panels else None,'panel_count':len(panels),'waterproofing_m2':area,'waterproofing_coat_m2':2*area if area is not None else None,'rock_wool_m2':area if p.rock_wool else 0,'bracket_count':quantities,'note':'Gross rectangular zone; openings, slab stock/nesting, waste and fixing quantities require project details.'},'rfis':rfis}
+    result = {'status':status,'fabrication_released':False,'workflow':WORKFLOW,'zone':p.zone,'system':SYSTEMS.get(p.system),'rules':rules,'engineering_checklist':engineering_checklist,'setting_out':setting,'fixing_details':fixing,'fixing_layout':fixing_layout,'layout':layout,'shop_drawing':{'status':'PRELIMINARY — NOT FOR FABRICATION','panels':panels,'detail_sheet':detail_sheet,'fixing_layout':fixing_layout,'engineering_checklist':engineering_checklist,'u_channel_detail':u_channel_detail},'detail_sheet':detail_sheet,'u_channel_detail':u_channel_detail,'cutting_list':{'status':'PRELIMINARY — NOT FOR FABRICATION','items':panels},'quantity_takeoff':{'status':'PRELIMINARY','gross_wall_m2':area,'stone_net_m2':sum(x['width_mm']*x['height_mm'] for x in panels)/1e6 if panels else None,'panel_count':len(panels),'waterproofing_m2':area,'waterproofing_coat_m2':2*area if area is not None else None,'rock_wool_m2':area if p.rock_wool else 0,'bracket_count':quantities,'slabs_required':None,'stone_order_m2':None,'slab_waste_m2':None,'slab_yield_pct':None,'note':'Gross rectangular zone; openings and fixing quantities require project details. Slab quantities come from slab_plan (guillotine cuts, no rotation) and exclude defects and vein matching.'},'rfis':rfis}
+
+    # Slab cutting plan (SLAB_PLAN_SPEC.md): how many slabs to order and how much is waste.
+    result['slab_plan'] = None
+    if panels and layout is not None:
+        from slab_nesting import nest
+        slab = m.slabs[layout['slab_index']]
+        slab_plan = nest(panels, slab.width_mm, slab.height_mm, kerf_mm=m.kerf_mm, trim_mm=m.edge_trim_mm)
+        for u in slab_plan['unplaced']:
+            rfi('slab_plan.'+u['id'], f"{u['id']} ({u['width_mm']:g} x {u['height_mm']:g}) does not fit the trimmed slab; confirm slab size or panel module.")
+        result['slab_plan'] = slab_plan
+        result['quantity_takeoff'].update(slabs_required=slab_plan['slabs_required'], stone_order_m2=slab_plan['stone_order_m2'],
+                                          slab_waste_m2=slab_plan['waste_m2'], slab_yield_pct=slab_plan['yield_pct'])
 
     # Openings are dimensioned from the architectural return, then extended to the
     # finished stone face. Never silently add a 70mm example: the return is a

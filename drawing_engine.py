@@ -183,6 +183,26 @@ def build_drawings(p, result):
             angles=(result.get('fixing_details') or {}).get('angles_per_stone_piece')
             label=(result.get('system') or {}).get('label','selected system')
             text(sx,sy-150,f'Per stone piece: {angles if angles is not None else "RFI"} {label} brackets; anchor and pin sizes per approved detail.',height=19)
+    slab_plan = result.get('slab_plan')
+    if slab_plan and slab_plan['slabs']:
+        # S04 - slab cutting plan: slabs side by side below the build-up section (SLAB_PLAN_SPEC.md).
+        sheet='S04'
+        sw,sh = slab_plan['slab_size_mm']; trim = slab_plan['edge_trim_mm']
+        base_y = -1500 - 600 - sh - 300
+        shown = slab_plan['slabs'][:20]
+        text(0, base_y + sh + 260, 'S04 - SLAB CUTTING PLAN', height=40)
+        text(0, base_y + sh + 200, f"{slab_plan['slabs_required']} slabs {sw:g} x {sh:g}; kerf {slab_plan['kerf_mm']:g}; trim {trim:g}; yield {slab_plan['yield_pct']:g}%; no rotation (grain kept)", height=22)
+        for i, slab in enumerate(shown):
+            ox = i * (sw + 300)
+            rect(ox, base_y, sw, sh, 'GR_SLAB')
+            rect(ox + trim, base_y + trim, sw - 2*trim, sh - 2*trim, 'GR_SLAB_TRIM')
+            text(ox, base_y + sh + 40, f"SLAB {slab['slab']}", height=28)
+            for piece in slab['panels']:
+                rect(ox + piece['x_mm'], base_y + piece['y_mm'], piece['width_mm'], piece['height_mm'], 'GR_SLAB_PANEL')
+                text(ox + piece['x_mm'] + 15, base_y + piece['y_mm'] + piece['height_mm']/2, piece['id'], 'GR_SLAB_PANEL', height=min(40, piece['height_mm']/6, piece['width_mm']/8))
+        if len(slab_plan['slabs']) > len(shown):
+            text(0, base_y - 80, f"First {len(shown)} of {len(slab_plan['slabs'])} slabs shown; full list in slab_plan.", height=22)
+        text(0, base_y - 130, NOTICE + ' Slab defects, veining and bookmatch not modelled.', height=16)
     return dict(version=1,units='mm',status='PRELIMINARY',entities=entities,channels=channels,brackets=brackets,rfis=issues,
                 channel_quantities=dict(drawn_channels=len(channels),length_m=len(channels)*2.8,large_brackets=len(channels)*4,small_brackets=len(channels)*4,anchors=len(channels)*32),
                 bracket_quantities=dict(drawn_brackets=len(brackets),panels_covered=len({b['panel'] for b in brackets})),
