@@ -2,3 +2,6 @@ __pycache__/
 *.pyc
 .venv/
 .env
+# Users (password hashes, AutoCAD key hashes) and GRES approvals with project snapshots.
+# Private runtime data: never commit it or bake it into the Docker image.
+/data/
