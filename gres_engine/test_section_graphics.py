@@ -193,3 +193,22 @@ class RightJambHatchSpacing(unittest.TestCase):
                     out[h.dxf.layer] = [round(abs(l.offset[0]) + abs(l.offset[1]), 3) for l in h.pattern.lines]
             return out
         self.assertEqual(spacing('JAMB_LEFT'), spacing('JAMB_RIGHT'))
+
+
+class LabelsFitWithAutoCADFont(unittest.TestCase):
+    """Seen in AutoCAD 2022: right-aligned JAMB_RIGHT labels ran past the sheet frame because
+    AutoCAD's txt font is wider than ezdxf's estimate. Measured in AutoCAD: ~1.0 x height per character; budget 1.05."""
+    def test_every_label_inside_its_cell(self):
+        r, doc = _generate(detailed_fixture())
+        from ezdxf.math import Vec3
+        for lay in doc.layouts:
+            if not lay.name.startswith('DT-'):
+                continue
+            for ref in lay.query('INSERT'):
+                s = ref.dxf.xscale; o = Vec3(ref.dxf.insert)
+                for t in doc.blocks[ref.dxf.name].query('TEXT'):
+                    w = len(t.dxf.text) * t.dxf.height * 1.05
+                    p = t.dxf.align_point if t.dxf.halign else t.dxf.insert
+                    x0 = p.x - w if t.dxf.halign == 2 else p.x
+                    self.assertGreaterEqual(o.x + x0 * s, 0, t.dxf.text)
+                    self.assertLessEqual(o.x + (x0 + w) * s, 296, t.dxf.text)  # summary column starts at 300

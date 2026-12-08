@@ -243,6 +243,24 @@ def draw_section(block,d):
 
 
 PER_SHEET=2
+CHAR_W=1.05  # AutoCAD txt/Standard font: measured ~1.0 x height per character (ezdxf estimates narrower)
+
+
+def _plot_extents(block):
+    """Block extents with TEXT widths budgeted for AutoCAD's font, so labels never leave the cell."""
+    from ezdxf import bbox
+    from ezdxf.math import BoundingBox
+    ext=BoundingBox()
+    other=[e for e in block if e.dxftype()!='TEXT']
+    if other:
+        b=bbox.extents(other)
+        if b.has_data:ext.extend([b.extmin,b.extmax])
+    for t in block.query('TEXT'):
+        w=len(t.dxf.text)*t.dxf.height*CHAR_W
+        p=t.dxf.align_point if t.dxf.halign else t.dxf.insert
+        x0=p.x-w if t.dxf.halign==2 else p.x
+        ext.extend([(x0,p.y),(x0+w,p.y+t.dxf.height)])
+    return ext
 
 
 def annotate_package(doc, package):
@@ -271,7 +289,7 @@ def annotate_package(doc, package):
             sheet.add_mtext('RFI - GEOMETRY WITHHELD\\P'+', '.join(d['missing']),dxfattribs={'insert':(x+5,y+H-22),'width':380,'char_height':2.5,'layer':'GR-SECTION-RFI'})
         else:
             block=doc.blocks.new(d['id']);draw_section(block,d)
-            bounds=bbox.extents(block);width=bounds.size.x;height=bounds.size.y;scale=min(300/width,98/height)
+            bounds=_plot_extents(block);width=bounds.size.x;height=bounds.size.y;scale=min(290/width,98/height)
             sheet.add_blockref(block.name,(x+4-bounds.extmin.x*scale,y+13-bounds.extmin.y*scale),dxfattribs={'xscale':scale,'yscale':scale})
             m.add_blockref(block.name,((i%4)*1500,-4000-(i//4)*1500))
             v=d['values']
