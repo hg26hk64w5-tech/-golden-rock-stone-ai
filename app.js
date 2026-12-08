@@ -1,3 +1,5 @@
+// Session expired or signed out elsewhere: go back to the sign-in page instead of showing a raw error.
+{const _fetch=window.fetch.bind(window);window.fetch=async(...args)=>{const r=await _fetch(...args);if(r.status===401){location.href='/login?next='+encodeURIComponent(location.pathname+location.search);}return r;};}
 const $=id=>document.getElementById(id), value=id=>$(id)?$(id).value.trim():'', num=id=>value(id)===''?null:Number(value(id));
 const notice = $('notice');
 let current=0,result=null,rules=null,revision=0;

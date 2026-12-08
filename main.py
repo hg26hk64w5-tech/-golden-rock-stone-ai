@@ -1,4 +1,4 @@
-from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi import FastAPI, UploadFile, File, HTTPException, Request
 from fastapi.responses import HTMLResponse, FileResponse, PlainTextResponse
 import tempfile, shutil, os, json, zipfile, io
 import re
@@ -6,26 +6,36 @@ from analyzer import analyze_pdf, merge_project_register, PdfReadError
 from cladding import PlanRequest, plan, SYSTEMS, WORKFLOW, FABRICATION_FIELDS
 
 from gres_routes import router as gres_router
+import auth
 
-app = FastAPI(title="Golden Rock Stone AI", version="1.6.0")
+app = FastAPI(title="Golden Rock Stone AI", version="1.7.0")
+
+# Login is required everywhere except /health, /login and /logout -- see AUTH_SPEC.md.
+# The AutoCAD add-in signs in with a personal access key (Authorization: Bearer grk_...).
+app.middleware('http')(auth.auth_middleware)
+app.include_router(auth.router)
+auth.bootstrap_admin(auth.get_store())
 app.include_router(gres_router)
 
-# In-memory cache of the most recent live analysis, so a later GET (e.g. a page
-# refresh, or the client simply re-reading the register) sees what was just uploaded
-# without re-sending the files. No database is used (see README); this does not
-# survive a restart, matching the project's existing "no persistent project storage"
-# note -- it only avoids re-analysing on every read within one running session.
-_last_register = None
+# In-memory cache of each user's most recent live analysis, so a later GET (e.g. a page
+# refresh, or the client simply re-reading the register) sees what that user just uploaded
+# without re-sending the files. Keyed by user id since 1.7.0: before login existed this was
+# one global value, so every visitor saw the last uploader's client drawings. No database is
+# used (see README); this does not survive a restart.
+_last_register: dict[str, dict] = {}
 
-# In-memory cache of the most recently computed cladding plan request, so a later
-# client (the AutoCAD bridge) can pull the same wall/material/fixing data the
-# website just calculated instead of asking the user to re-type it by hand.
-# Updated by both /api/cladding/plan and /api/cladding/export-dxf (either can be
-# the first call in a session), so whichever endpoint the client actually used is
-# captured. Does not survive a restart, matching this project's existing "no
-# persistent project storage" note (see _last_register above) -- it only avoids
-# re-entry within one running session.
-_last_plan_request = None
+# In-memory cache of each user's most recently computed cladding plan request, so the
+# AutoCAD bridge -- signed in as the same user with their access key -- can pull the
+# wall/material data that user just calculated instead of re-typing it. Keyed by user id
+# since 1.7.0 (it was one global value: two people working at once pulled each other's
+# plans). Updated by /api/cladding/plan and /api/cladding/export-dxf. Not durable.
+_last_plan_request: dict[str, dict] = {}
+
+
+def reset_user_caches() -> None:
+    """For tests: forget every user's cached register and plan."""
+    _last_register.clear()
+    _last_plan_request.clear()
 
 MAX_UPLOAD_BYTES = 200 * 1024 * 1024
 MAX_EXPANDED_BYTES = 500 * 1024 * 1024
@@ -37,37 +47,37 @@ def rules():
     return {'systems': SYSTEMS, 'workflow': WORKFLOW, 'fabrication_fields': FABRICATION_FIELDS}
 
 @app.get('/api/project/external-stone')
-def external_stone_register():
-    """Return the live register from the most recent upload/analysis, if any;
+def external_stone_register(http: Request):
+    """Return this user's live register from their most recent upload/analysis, if any;
     otherwise fall back to the static Palm D139 reference register bundled with the
     app (kept only so the workspace is not blank before anything has been uploaded)."""
-    if _last_register is not None:
-        return _last_register
+    mine = _last_register.get(http.state.user['id'])
+    if mine is not None:
+        return mine
     path = os.path.join(os.path.dirname(__file__), 'external_stone_project_register.json')
     with open(path, 'r', encoding='utf-8') as f:
         data = json.load(f)
     data['status'] = 'STATIC SAMPLE REGISTER (no drawings analysed yet in this session) - ' + data.get('status', '')
     return data
 
-def _remember_plan_request(request: PlanRequest) -> None:
-    global _last_plan_request
-    _last_plan_request = request.model_dump()
+def _remember_plan_request(http: Request, request: PlanRequest) -> None:
+    _last_plan_request[http.state.user['id']] = request.model_dump()
 
 @app.post('/api/cladding/plan')
-def cladding_plan(request: PlanRequest):
-    _remember_plan_request(request)
+def cladding_plan(request: PlanRequest, http: Request):
+    _remember_plan_request(http, request)
     return plan(request)
 
 @app.get('/api/cladding/last-plan')
-def last_plan_request():
-    """Return the most recent /api/cladding/plan or /api/cladding/export-dxf request
-    body in this running session, so a client (the AutoCAD bridge) can reuse what
-    was just calculated on the website instead of asking the user to re-enter it.
-    404 until the first such call in this session; process-memory only, like
-    _last_register above -- a fresh deploy or restart clears it."""
-    if _last_plan_request is None:
-        raise HTTPException(404, 'No cladding plan has been calculated yet in this session.')
-    return _last_plan_request
+def last_plan_request(http: Request):
+    """Return the signed-in user's most recent /api/cladding/plan or /api/cladding/export-dxf
+    request body, so the AutoCAD bridge (signed in as the same user with their access key)
+    can reuse what they just calculated on the website instead of re-entering it.
+    404 until that user's first such call since the server started; process-memory only."""
+    mine = _last_plan_request.get(http.state.user['id'])
+    if mine is None:
+        raise HTTPException(404, 'You have not calculated a cladding plan on the website since the server last restarted.')
+    return mine
 
 def _write_temp_pdf(data: bytes, original_name: str) -> str:
     """Write PDF bytes to a temp file that KEEPS the original filename, inside a fresh
@@ -179,14 +189,13 @@ def _expand_zip(data: bytes, zip_name: str, analysis_results: list, analysis_err
     return entries
 
 @app.post('/api/project/upload-batch')
-async def upload_batch(files: list[UploadFile] = File(...)):
+async def upload_batch(http: Request, files: list[UploadFile] = File(...)):
     """Accept a complete drawing package in one operation. PDFs are actually analysed
     (legend/material codes, candidate dimensions, auto-proposed stone zones), including
     PDFs found inside an uploaded ZIP of the project package; DWG/DXF/image files (and
     any ZIP contents that are not PDFs) are catalogued only, since this release has no
     DWG/CAD geometry reader. The merged, live project register replaces the static
     bundled sample for the remainder of this session."""
-    global _last_register
     manifest = []
     analysis_results = []
     analysis_errors = []
@@ -208,10 +217,10 @@ async def upload_batch(files: list[UploadFile] = File(...)):
             manifest.append(_catalog_only_entry(name, ext, len(data), f.content_type))
 
     register = None
-    _last_register = None
+    _last_register.pop(http.state.user['id'], None)
     if analysis_results:
         register = merge_project_register(analysis_results, project_name='Stone Works')
-        _last_register = register.model_dump()
+        _last_register[http.state.user['id']] = register.model_dump()
 
     return {
         'status': 'RECEIVED',
@@ -223,9 +232,9 @@ async def upload_batch(files: list[UploadFile] = File(...)):
     }
 
 @app.post('/api/cladding/export-dxf')
-def export_dxf(request: PlanRequest):
+def export_dxf(request: PlanRequest, http: Request):
     from drawing_engine import to_dxf
-    _remember_plan_request(request)
+    _remember_plan_request(http, request)
     result = plan(request)
     return PlainTextResponse(to_dxf(result['drawing_package']), media_type='application/dxf', headers={'Content-Disposition':'attachment; filename=golden-rock-review-details.dxf'})
 
@@ -238,9 +247,10 @@ def health():
     return {"status": "ok", "service": "Golden Rock Stone AI"}
 
 @app.get("/", response_class=HTMLResponse)
-def home():
+def home(http: Request):
     with open(os.path.join(os.path.dirname(__file__), "index.html"), "r", encoding="utf-8") as f:
-        return f.read()
+        page = f.read()
+    return page.replace('<header>', '<header>' + auth.user_bar(http.state.user), 1)
 
 @app.post("/analyze")
 async def analyze(file: UploadFile = File(...)):
