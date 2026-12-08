@@ -9,7 +9,11 @@ import main
 FIXTURE=Path(__file__).parent/'fixtures'/'AR-509.pdf'
 
 class UploadRegressionTests(unittest.TestCase):
-    def setUp(self): self.client=TestClient(main.app)
+    def setUp(self):
+        import testing_support
+        self._auth = testing_support.AuthEnv().__enter__()
+        self.addCleanup(self._auth.__exit__, None, None, None)
+        self.client = testing_support.logged_in_client(self._auth)
     def archive(self,name,data):
         b=io.BytesIO()
         with zipfile.ZipFile(b,'w') as z: z.writestr(name,data)
@@ -38,10 +42,12 @@ class UploadRegressionTests(unittest.TestCase):
             r=self.client.post('/api/project/upload-batch',files={'files':('drawing.dwg',b'12345')})
         self.assertEqual(r.status_code,413)
     def test_bad_batch_clears_previous_live_register(self):
-        main._last_register={'stale':'previous project'}
+        # Per user since 1.7.0: a failed batch clears THIS user's previous register.
+        uid=self._auth.store.get_by_email(self._auth.engineer[0])['id']
+        main._last_register[uid]={'stale':'previous project'}
         r=self.client.post('/api/project/upload-batch',files={'files':('bad.zip',b'bad')})
         self.assertEqual(r.status_code,200)
-        self.assertIsNone(main._last_register)
+        self.assertNotIn(uid,main._last_register)
     def test_dwg_is_not_reported_as_analyzed(self):
         data=self.archive('wall.dwg',b'example')
         r=self.client.post('/api/project/upload-batch',files={'files':('project.zip',data)})

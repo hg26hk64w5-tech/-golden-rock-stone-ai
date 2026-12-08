@@ -1,6 +1,14 @@
 import copy
 import unittest
 from fastapi.testclient import TestClient
+import testing_support
+
+
+def _signed_in_client():
+    """Every endpoint needs a signed-in user since 1.7.0 (AUTH_SPEC.md)."""
+    env = testing_support.AuthEnv().__enter__()
+    unittest.addModuleCleanup(env.__exit__, None, None, None)
+    return testing_support.logged_in_client(env)
 from main import app
 from cladding import PlanRequest, plan
 
@@ -55,7 +63,7 @@ class DrawingTests(unittest.TestCase):
         self.assertEqual(r['setting_out']['final_stone_face_mm'],171)
         self.assertFalse(any(i['field']=='material.thickness_mm' for i in r['rfis']))
     def test_separate_dxf_layers_and_dimensions(self):
-        r=TestClient(app).post('/api/cladding/export-dxf',json=BASE)
+        r=_signed_in_client().post('/api/cladding/export-dxf',json=BASE)
         self.assertEqual(r.status_code,200)
         for token in ['GR_STONE','GR_CHANNEL','GR_INSULATION','GR_WATERPROOFING','S03','$INSUNITS','NOT FOR FABRICATION']:
             self.assertIn(token,r.text)
@@ -141,7 +149,7 @@ class BracketLayoutTests(unittest.TestCase):
         self.assertEqual(len(r['drawing_package']['channels']),8)
         self.assertEqual(r['drawing_package']['brackets'],[])
     def test_dxf_export_includes_bracket_layer(self):
-        r=TestClient(app).post('/api/cladding/export-dxf',json=Z_BASE)
+        r=_signed_in_client().post('/api/cladding/export-dxf',json=Z_BASE)
         self.assertEqual(r.status_code,200)
         self.assertIn('GR_BRACKET',r.text)
 

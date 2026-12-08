@@ -10,6 +10,7 @@ import ezdxf
 from fastapi.testclient import TestClient
 
 import gres_routes
+import testing_support
 from gres_approval_store import ApprovalStore
 from main import app
 
@@ -34,14 +35,20 @@ class GresIntegrationTests(unittest.TestCase):
         }
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory)
-            with (patch.dict(os.environ, {"GRES_APPROVAL_KEY": "synthetic-key"}),
-                  patch.object(gres_routes, "_store", ApprovalStore(base / "approvals.json")),
+            with (patch.object(gres_routes, "_store", ApprovalStore(base / "approvals.json")),
                   patch.object(gres_routes, "OUTPUT_DIR", base / "drawings"),
-                  TestClient(app) as client):
-                headers = {"X-GRES-Approval-Key": "synthetic-key"}
-                self.assertEqual(client.get("/health").status_code, 200)
-                self.assertEqual(client.post("/api/gres/shop-drawing", json=submission).status_code, 401)
-                approved = client.post("/api/gres/approvals", headers=headers, json={
+                  TestClient(app) as anonymous):
+                # Since 1.7.0: a signed-in reviewer approves, a signed-in engineer generates
+                # (AUTH_SPEC.md) -- replacing the old shared X-GRES-Approval-Key.
+                env = testing_support.AuthEnv().__enter__()
+                self.addCleanup(env.__exit__, None, None, None)
+                gres_routes._store, gres_routes.OUTPUT_DIR = ApprovalStore(base / "approvals.json"), base / "drawings"
+                reviewer = testing_support.logged_in_client(env, "reviewer")
+                client = testing_support.logged_in_client(env, "engineer")
+                headers = {}
+                self.assertEqual(anonymous.get("/health").status_code, 200)
+                self.assertEqual(anonymous.post("/api/gres/shop-drawing", json=submission).status_code, 401)
+                approved = reviewer.post("/api/gres/approvals", headers=headers, json={
                     "submission": submission, "actor": "Synthetic reviewer",
                     "expires_at": (datetime.now(timezone.utc) + timedelta(days=1)).isoformat(),
                 })
@@ -55,7 +62,7 @@ class GresIntegrationTests(unittest.TestCase):
                 self.assertIn("SECTION_DETAILS_PENDING", result["blockers"])
                 self.assertFalse(result["release_ready"])
                 url = result["download_url"]
-                self.assertEqual(client.get(url).status_code, 401)
+                self.assertEqual(anonymous.get(url).status_code, 401)
                 download = client.get(url, headers=headers)
                 self.assertEqual(download.status_code, 200)
                 audit = ezdxf.read(io.StringIO(download.content.decode("utf-8"))).audit()

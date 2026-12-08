@@ -71,7 +71,11 @@ class CladdingTests(unittest.TestCase):
         m=copy.deepcopy(BASE['material']);m['thickness_mm']=25;r=self.run_plan(detail_profile='project_option2_25mm',material=m);self.assertIn('horizontal_joint_mm',self.fields(r));self.assertIn('groove',self.fields(r))
 
 class ApiTests(unittest.TestCase):
-    def setUp(self): self.client=TestClient(app)
+    def setUp(self):
+        import testing_support
+        self._auth = testing_support.AuthEnv().__enter__()
+        self.addCleanup(self._auth.__exit__, None, None, None)
+        self.client = testing_support.logged_in_client(self._auth)
     def test_health_frontend_and_rules(self):
         for path in ['/health','/','/app.js','/api/cladding/rules']:
             self.assertEqual(self.client.get(path).status_code,200)
