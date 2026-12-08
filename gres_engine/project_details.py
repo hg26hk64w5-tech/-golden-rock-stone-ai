@@ -264,9 +264,9 @@ def annotate_package(doc, package):
             if 'sill_fall_mm' in v:summary.append(f"Fall: {v['sill_fall_mm']:g} mm outward")
             if 'threshold_level_mm' in v:summary.append(f"Threshold level: {v['threshold_level_mm']:g} mm")
             if v.get('insulation_mm'):summary.append(f"Rockwool: {v['insulation_mm']:g} mm")
-            for n,line in enumerate(summary):sheet.add_text(line,height=2.5,dxfattribs={'insert':(x+312,y+H-20-n*7)})
-            sheet.add_text('DISPLAY NTS / BLOCK 1:1 mm',height=2,dxfattribs={'insert':(x+312,y+11)})
-        sheet.add_text('Fixing connections / edge machining: design pending',height=2,dxfattribs={'insert':(x+312,y+5),'layer':'GR-SECTION-RFI'})
+            for n,line in enumerate(summary):sheet.add_text(line,height=2.5,dxfattribs={'insert':(x+300,y+H-20-n*7)})
+            sheet.add_text('DISPLAY NTS / BLOCK 1:1 mm',height=2,dxfattribs={'insert':(x+300,y+11)})
+        sheet.add_text('Fixing connections / edge machining: design pending',height=2,dxfattribs={'insert':(x+300,y+5),'layer':'GR-SECTION-RFI'})
         px,py=d['point_mm'];side=d['side'];dx=-150 if side=='JAMB_LEFT' else 150
         dy=100 if side=='HEAD' else (-140 if side in ('SILL','THRESHOLD','BASE') else 80)
         layer='GR-SECTION-RFI' if d['missing'] else 'GR-SECTION-LINK'
