@@ -92,9 +92,11 @@ class CornerDetail(unittest.TestCase):
         r, _ = run(corner_fixture('BUTT_JOINT'))
         self.assertIn('CORNER_JOINT_UNSUPPORTED', corners(r)[0]['missing'])
 
-    def test_internal_corner_not_guessed(self):
-        r, _ = run(corner_fixture(kind='INTERNAL'))
-        self.assertIn('INTERNAL_CORNER_DETAIL_NOT_IMPLEMENTED', corners(r)[0]['missing'])
+    def test_internal_corner_has_no_birds_mouth(self):
+        # internal corners are drawn since the internal corner detail (test_internal_corner.py);
+        # a bird's mouth nose only exists on an external corner
+        r, _ = run(corner_fixture('5MM_THEN_45_BIRDS_MOUTH', kind='INTERNAL'))
+        self.assertIn('CORNER_JOINT_UNSUPPORTED', corners(r)[0]['missing'])
 
     def test_corner_on_detail_sheet_and_linked_in_model(self):
         r, doc = run(corner_fixture())

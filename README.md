@@ -14,7 +14,8 @@ reference videos and supplier set: `WEAKNESSES_REVIEW_AR.md`.
 - **DT sheets plot readably**: A3, content inside the printable area, 2 full-width details per
   sheet, labels >= 1.8 mm, label widths budgeted with AutoCAD's font.
 - **External wall corner** (plan section): `45_DEGREE_MITRE` or `5MM_THEN_45_BIRDS_MOUTH`.
-  Internal corners stay `RFI_REQUIRED` (`INTERNAL_CORNER_DETAIL_NOT_IMPLEMENTED`).
+  **Internal corner** (plan section): `45_DEGREE_MITRE`, or `BUTT_JOINT` with `joint_mm`,
+  `sealant` and `running_leg` (`THIS_WALL` | `ADJACENT_WALL`, never assumed).
 - **Wall base / first course**: ground clearance, load-bearing start angle, restraint U-channel,
   optional mortar backfill and insulation termination; bearing >= t/2 and not beyond the face.
 - **Typical crown and roof-at-balustrade crown** (reference p.8): `wall.crown = {kind TYPICAL|BALUSTRADE,
@@ -27,6 +28,11 @@ reference videos and supplier set: `WEAKNESSES_REVIEW_AR.md`.
   substrate, waterproofing, confirmed rockwool. Checks: height > two returns, face fits both
   projections, split/groove fit the face, groove depth < t/2, room for the frame; any failure
   is an RFI in `coordination.wall_rfis` and blocks release.
+- **Reference-video rules as code** (`gres_engine/facade_rules.py`): 23 rules citing video and
+  time. Non-blocking warnings in `facade_review.warnings` (base / top closure missing, stone
+  < 25 mm, panels > 800 mm wide or > 1 m2); weights per panel / stone type / total only from a
+  verified `stone_density_kg_m3` (unit `kg/m3`); sheet **GN-01** with general notes, site
+  inspection checklist, warnings and sources.
 - **Stone numbering**: one `ST-xx` mark per distinct material/thickness/size/edge work, marks
   under each panel on the elevations, paginated SN schedule (NOT FOR ORDERING).
 - **Geometry picked in AutoCAD** (`GRPICKWALL` / `GRPICKOPENING`): each value records its drawing
