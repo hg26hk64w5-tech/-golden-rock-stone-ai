@@ -86,6 +86,8 @@ def generate(raw, approval_lookup, output_dir, language='en'):
     from project_details import compile_package, annotate_package, annotate_numbering
     detail_package=compile_package(raw, pkg)
     add_section_rfis(coordination, detail_package)
+    from facade_rules import review, annotate_general_notes
+    facade_review=review(raw, detail_package)
     target=Path(output_dir)/f'{project.id}_{project.revision}_DRAFT.dxf'
     target.parent.mkdir(parents=True,exist_ok=True)
     if target.exists():
@@ -98,6 +100,7 @@ def generate(raw, approval_lookup, output_dir, language='en'):
         annotate(doc, coordination)
         annotate_package(doc, detail_package)
         annotate_numbering(doc, detail_package)
+        annotate_general_notes(doc, facade_review)
         doc.saveas(candidate)
         doc=ezdxf.readfile(candidate);audit=doc.audit()
         if audit.errors or audit.fixes:
@@ -109,7 +112,7 @@ def generate(raw, approval_lookup, output_dir, language='en'):
     return dict(status='QA_FAILED' if audit.errors or audit.fixes else 'CAD_GENERATED',
         message=describe('CAD_GENERATED',language),interface_language=language,cad_language='en',
         engine_version='2.93',geometry_qa=geometry_qa,coordination=coordination,
-        detail_package=detail_package,
+        detail_package=detail_package,facade_review=facade_review,
         dxf=str(target),audit_errors=len(audit.errors),audit_fixes=len(audit.fixes),
         layouts={l.name:len(l) for l in doc.layouts},
         release_ready=False,blockers=['PLAN_RECONSTRUCTION_PENDING','DETAILS_NOT_PROJECT_APPROVED',

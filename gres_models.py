@@ -100,6 +100,7 @@ class GresWall(Strict):
     corners: Optional[List[Dict[str, Any]]] = None
     base: Optional[Dict[str, Any]] = None
     crown: Optional[Dict[str, Any]] = None
+    stone_density_kg_m3: Optional[Dict[str, Any]] = None
     geometry_source: Optional[str] = Field(default=None, max_length=600)
 
     @field_validator("width", "height", "stone_thickness_mm", "max_panel_height_mm", "preferred_panel_width_mm",

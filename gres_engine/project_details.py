@@ -132,7 +132,9 @@ def annotate_numbering(doc,package):
             p=t.dxf.insert;h=t.dxf.height
             m.add_text(mark[t.dxf.text],height=h*.9,dxfattribs={'layer':'GR-PANEL-MARK','insert':(p.x,p.y-h*1.6)})
     rows=package['stone_types'];per=22
-    cols=[('MARK',0),('MATERIAL',28),('T mm',58),('W x H mm',78),('EDGE WORK',125),('QTY',255),('AREA m2',275),('STATUS',305)]
+    weights=all(r.get('panel_weight_kg') is not None for r in rows) and bool(rows)
+    cols=[('MARK',0),('MATERIAL',28),('T mm',58),('W x H mm',78),('EDGE WORK',125),('QTY',255),('AREA m2',275)]
+    cols+=[('WT kg',305),('STATUS',335)] if weights else [('STATUS',305)]
     for page,start in enumerate(range(0,max(len(rows),1),per),1):
         lay=doc.layouts.new(f'SN-{page:02d}');lay.page_setup(size=(420,297),margins=(10,10,10,10))
         lay.add_text('STONE NUMBERING SCHEDULE',height=5,dxfattribs={'insert':(0,268),'layer':'GR-SECTION-NOTE'})
@@ -143,11 +145,13 @@ def annotate_numbering(doc,package):
         lay.add_line((0,y-2),(400,y-2));y-=9
         for r in rows[start:start+per]:
             vals=[r['mark'],r['material'],f"{r['thickness_mm']:g}",f"{r['width_mm']:g} x {r['height_mm']:g}",
-                  ', '.join(r['edge_work']) or 'FACE ONLY',str(r['quantity']),f"{r['area_m2']:.2f}",'DRAFT']
+                  ', '.join(r['edge_work']) or 'FACE ONLY',str(r['quantity']),f"{r['area_m2']:.2f}"]
+            vals+=[f"{r['panel_weight_kg']:.1f}",'DRAFT'] if weights else ['DRAFT']
             for (name,x),val in zip(cols,vals):lay.add_text(val,height=2.4,dxfattribs={'insert':(x+1,y)})
             lay.add_line((0,y-2.5),(400,y-2.5),dxfattribs={'color':8});y-=9
         if start+per>=len(rows):
-            lay.add_text(f"TOTAL: {sum(r['quantity'] for r in rows)} panels, {sum(r['area_m2'] for r in rows):.2f} m2 face area (no waste, returns or copings)",height=2.6,dxfattribs={'insert':(0,y-4)})
+            wt=f", {sum(r['panel_weight_kg']*r['quantity'] for r in rows):.0f} kg" if weights else ''
+            lay.add_text(f"TOTAL: {sum(r['quantity'] for r in rows)} panels, {sum(r['area_m2'] for r in rows):.2f} m2 face area{wt} (no waste, returns or copings)",height=2.6,dxfattribs={'insert':(0,y-4)})
 
 
 def _fixing_values(fix):
