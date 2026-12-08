@@ -94,11 +94,13 @@ class FromPicks(unittest.TestCase):
                                        'corner_joint': {**d, 'value': '45_DEGREE_MITRE'},
                                        'waterproofing': {**d, 'value': 'SPEC'}}]
         sub['walls'][0]['base'] = {'ground_clearance_mm': d}
+        sub['walls'][0]['crown'] = {'kind': 'TYPICAL', 'crown_height_mm': {**d, 'value': 650}}
         sub['walls'][0]['geometry_source'] = 'DWG VILLA.dwg handle 1'
         sub['walls'][0]['openings'][0]['geometry_source'] = 'DWG VILLA.dwg handle 2'
         raw = GresProjectSubmission(**sub).to_raw_dict()
         self.assertEqual(raw['walls'][0]['corners'][0]['id'], 'C1')
         self.assertEqual(raw['walls'][0]['base']['ground_clearance_mm']['value'], 20)
+        self.assertEqual(raw['walls'][0]['crown']['crown_height_mm']['value'], 650)
         self.assertIn('handle 2', raw['walls'][0]['openings'][0]['geometry_source'])
 
     def test_picks_page(self):

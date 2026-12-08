@@ -181,7 +181,7 @@ def build_submission(draft: Dict[str, Any], actor: str, t: Dict[str, Any]) -> Di
             "preferred_panel_width_mm": nums["preferred_panel_width_mm"], "max_panel_height_mm": nums["max_panel_height_mm"],
             "kerf_mm": nums["kerf_mm"], "edge_trim_mm": nums["edge_trim_mm"],
             "openings": ops, "installation": dict(inst), "geometry_source": w["geometry_source"]})
-        open_items.append(f"{w['id']}: corners and base details are optional - add them if this wall has them")
+        open_items.append(f"{w['id']}: corners, base and crown details are optional - add them if this wall has them")
     sub = {"id": t["project_id"].strip(), "name": t["name"].strip(), "revision": t["revision"].strip(),
            "approval_id": "placeholder", "source_drawing": "Picked in AutoCAD (see geometry_source)",
            "levels": [{"name": "FFL", "value_m": 0, "y_mm": 0, "verified": True, "source": source + " (wall bottoms at FFL)"}],

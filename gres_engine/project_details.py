@@ -4,6 +4,7 @@ Full-size blocks contain only verified section geometry. Display extents are gra
 not manufacturing dimensions. Anchors, pins and load design remain explicit holds.
 """
 import hashlib
+import math
 from coordination import _usable, _plain
 
 GEOMETRY_FIELDS=('joint_mm','frame_offset_mm','frame_depth_mm','frame_width_mm','return_depth_mm')
@@ -82,6 +83,7 @@ def compile_package(raw, pkg):
                     holds=['FIXING_CONNECTION_DESIGN_PENDING','STRUCTURAL_REVIEW_PENDING','EDGE_AND_GROOVE_DESIGN_PENDING']))
         details+=_corner_details(raw,wall,panels,fix,cursor)
         details+=_base_details(raw,wall,panels,fix,cursor)
+        details+=_crown_details(raw,wall,panels,fix,cursor)
         for p in panels:
             x,y,X,Y=p['bbox_mm']
             rows.append(dict(panel_id=p['id'],wall_id=wall['id'],material=wall['material_code'],
@@ -206,6 +208,76 @@ def _base_details(raw,wall,panels,fix,cursor):
         sources=srcs,holds=['FIXING_CONNECTION_DESIGN_PENDING','STRUCTURAL_REVIEW_PENDING','EDGE_AND_GROOVE_DESIGN_PENDING'])]
 
 
+CROWN_REQUIRED=('crown_height_mm','top_projection_mm','bottom_projection_mm')
+CROWN_GROUPS=(('face_split_mm','face_joint_mm'),('groove_width_mm','groove_depth_mm','groove_offset_mm'))
+CROWN_KINDS=('TYPICAL','BALUSTRADE')
+
+
+def crown_geometry(v,t):
+    """Shared crown geometry (block coords): finished wall stone face on x=0, outwards is -x,
+    crown bottom on y=0. Projections are measured from the finished wall stone face to the
+    outer edge of each return. The sloped face runs between the two returns."""
+    H=v['crown_height_mm'];Pt=v['top_projection_mm'];Pb=v['bottom_projection_mm']
+    hy=H-2*t;dx=Pt-Pb
+    s=t*math.hypot(dx,hy)/hy if hy>0 else float('inf')  # horizontal thickness of the sloped face
+    return dict(H=H,Pt=Pt,Pb=Pb,hy=hy,dx=dx,s=s,L=math.hypot(dx,hy) if hy>0 else 0,
+                x_out=lambda y:-Pb-(y-t)*dx/hy if hy>0 else -Pb)
+
+
+def _crown_details(raw,wall,panels,fix,cursor):
+    """Typical crown / roof-at-balustrade crown at the top of the wall (reference p.8).
+    Height, projections, joint, LED and groove from verified wall.crown data; stone, cavity and
+    channel from the wall's installation data. Nothing is drawn from a guess."""
+    c=wall.get('crown')
+    if c is None:return []
+    if not isinstance(c,dict):raise ValueError('crown must be an object')
+    kind=c.get('kind')
+    if kind not in CROWN_KINDS:raise ValueError('crown.kind must be TYPICAL or BALUSTRADE')
+    values,missing=_fixing_values(fix)
+    for f in CROWN_REQUIRED:
+        if _usable(f,c.get(f)) and c[f]['value']>0:values[f]=c[f]['value']
+        else:missing.append('crown.'+f)
+    for group in CROWN_GROUPS:
+        if any(f in c for f in group):
+            for f in group:
+                if _usable(f,c.get(f)) and c[f]['value']>0:values[f]=c[f]['value']
+                else:missing.append('crown.'+f)
+    specs={}
+    for f in ('waterproofing','balustrade','led'):
+        if f in c or f=='waterproofing' or (f=='balustrade' and kind=='BALUSTRADE'):
+            if _usable(f,c.get(f)):specs[f]=c[f]['value']
+            else:missing.append('crown.'+f)
+    if 'led' in c and 'face_split_mm' not in c:missing.append('CROWN_LED_NEEDS_FACE_JOINT')
+    if wall['fixing_system']!='U_CHANNEL':missing.append('SYSTEM_DETAIL_NOT_IMPLEMENTED')
+    t=wall['stone_thickness_mm']
+    if all(f in values for f in CROWN_REQUIRED):
+        g=crown_geometry(values,t)
+        if g['hy']<=0:missing.append('CROWN_HEIGHT_CONFLICT')
+        else:
+            if min(g['Pt'],g['Pb'])<=g['s']:missing.append('CROWN_PROJECTION_CONFLICT')
+            if all(f in values for f in ('face_split_mm','face_joint_mm')) and values['face_split_mm']+values['face_joint_mm']>=g['L']:
+                missing.append('CROWN_FACE_SPLIT_CONFLICT')
+            if all(f in values for f in CROWN_GROUPS[1]):
+                upper=g['L']-(values['face_split_mm']+values['face_joint_mm'] if 'face_split_mm' in values and 'face_joint_mm' in values else 0)
+                if values['groove_depth_mm']>=t/2 or values['groove_offset_mm']+values['groove_width_mm']>=upper:
+                    missing.append('CROWN_GROOVE_CONFLICT')
+            if all(f in values for f in ('cavity_mm','channel_clearance_mm','channel_depth_mm')):
+                clr=values['channel_clearance_mm'];cd=values['channel_depth_mm'];sx=t+values['cavity_mm']
+                frame_h=g['hy']-2*clr
+                frame_w=(sx-1)-(max(g['x_out'](t+clr),g['x_out'](g['H']-t-clr))+g['s']+clr)
+                if frame_h<=2*cd or frame_w<=2*cd:missing.append('CROWN_FRAME_CONFLICT')
+    token=hashlib.sha256((raw['id']+'\0'+wall['id']+'\0WALL_CROWN').encode()).hexdigest()[:12].upper()
+    tol=wall.get('kerf_mm',0)/2+.01
+    top=[p['id'] for p in panels if p['bbox_mm'][3]>=wall['height']-tol]
+    srcs={'crown.'+f:c[f]['source'] for f in c if f!='kind' and _usable(f,c.get(f))}
+    srcs.update({'installation.'+f:fix[f]['source'] for f in (*FIXING_FIELDS,*OPTIONAL_FIXING_FIELDS) if _usable(f,fix.get(f))})
+    return [dict(id='D-'+token,wall_id=wall['id'],opening_id='CROWN',side='WALL_CROWN',crown_kind=kind,
+        missing=sorted(set(missing)),status='RFI_REQUIRED' if missing else 'COORDINATION_DRAFT',
+        values=values,stone_thickness_mm=t,point_mm=(cursor+wall['width']/2,wall['height']),panel_ids=top,
+        opening_kind='WALL',substrate=wall.get('substrate'),specs=specs,sources=srcs,
+        holds=['FIXING_CONNECTION_DESIGN_PENDING','STRUCTURAL_REVIEW_PENDING','EDGE_AND_GROOVE_DESIGN_PENDING'])]
+
+
 CORNER_JOINTS={'45_DEGREE_MITRE':'45 DEGREE MITRE','5MM_THEN_45_BIRDS_MOUTH':"5 MM THEN 45 DEGREE BIRD'S MOUTH"}
 BIRDS_MOUTH_NOSE_MM=5  # defined by the approved option name itself (knowledge.corner_options)
 
@@ -257,9 +329,9 @@ def _rect(space,x,y,w,h,layer):
     space.add_lwpolyline([(x,y),(x+w,y),(x+w,y+h),(x,y+h)],close=True,dxfattribs={'layer':layer})
 
 
-def _dim(space,p1,p2,base,angle=0):
+def _dim(space,p1,p2,base,angle=0,k=1.0):
     space.add_linear_dim(base=base,p1=p1,p2=p2,angle=angle,
-        override={'dimtxt':11,'dimasz':3,'dimexo':1,'dimexe':2,'dimdec':2,'dimtad':1},
+        override={'dimtxt':11*k,'dimasz':3*k,'dimexo':1,'dimexe':2,'dimdec':2,'dimtad':1},
         dxfattribs={'layer':'GR-SECTION-DIM'}).render()
 
 
@@ -289,10 +361,12 @@ def _label(block,target,text,anchor,height=LABEL_H,right=False):
 TITLES={'JAMB_LEFT':'SECTION: TYPICAL {k} JAMB DETAIL (LEFT)','JAMB_RIGHT':'SECTION: TYPICAL {k} JAMB DETAIL (RIGHT)',
         'HEAD':'SECTION: TYPICAL {k} HEAD DETAIL','SILL':'SECTION: TYPICAL WINDOW SILL DETAIL',
         'THRESHOLD':'SECTION: TYPICAL DOOR THRESHOLD DETAIL','BASE':'SECTION: TYPICAL BASE DETAIL',
-        'WALL_CORNER':'SECTION: TYPICAL WALL CORNER DETAIL','WALL_BASE':'SECTION: TYPICAL WALL BASE DETAIL'}
+        'WALL_CORNER':'SECTION: TYPICAL WALL CORNER DETAIL','WALL_BASE':'SECTION: TYPICAL WALL BASE DETAIL',
+        'WALL_CROWN':'SECTION: TYPICAL CROWN DETAIL'}
 
 
 def section_title(d):
+    if d['side']=='WALL_CROWN' and d.get('crown_kind')=='BALUSTRADE':return 'SECTION: ROOF AT BALUSTRADE CROWN DETAIL'
     return TITLES[d['side']].format(k=d.get('opening_kind','OPENING'))
 
 
@@ -552,6 +626,113 @@ def draw_section(block,d):
     block.add_text('SECTION EXTENT CROPPED',height=3,dxfattribs={'layer':'GR-SECTION-NOTE','insert':(0,sgn*(span+60))})
 
 
+def _aligned_dim(space,p1,p2,distance,k=1.0):
+    space.add_aligned_dim(p1=p1,p2=p2,distance=distance,
+        override={'dimtxt':11*k,'dimasz':3*k,'dimexo':1,'dimexe':2,'dimdec':1,'dimtad':1},
+        dxfattribs={'layer':'GR-SECTION-DIM'}).render()
+
+
+def draw_crown(block,d):
+    """Vertical section of the crown band (reference p.8). Finished wall stone face on x=0,
+    outwards -x, crown bottom y=0, substrate face x=sx. Wall above/below is graphic only."""
+    v=d['values'];t=d['stone_thickness_mm'];cav=v['cavity_mm'];clr=v['channel_clearance_mm']
+    cw=v['channel_width_mm'];cd=v['channel_depth_mm'];gg=v['channel_gauge_mm'];ins=v.get('insulation_mm')
+    g=crown_geometry(v,t);H=g['H'];Pt=g['Pt'];Pb=g['Pb'];s=g['s'];xo=g['x_out']
+    sx=t+cav;E=100;K=2.2;bal=d.get('crown_kind')=='BALUSTRADE';specs=d.get('specs',{})
+    def stone(pts):
+        block.add_lwpolyline(pts,close=True,dxfattribs={'layer':'GR-SECTION-STONE'});_fill(block,pts,'GR-SECTION-STONE',30)
+    # substrate (graphic extent) + waterproofing on its face
+    sub=[(sx,-E),(sx+200,-E),(sx+200,H+E),(sx,H+E)]
+    block.add_lwpolyline(sub,close=True,dxfattribs={'layer':'GR-SECTION-SUBSTRATE'});_fill(block,sub,'GR-SECTION-SUBSTRATE',8,'ANSI31',4)
+    block.add_line((sx-1,-E),(sx-1,H+E),dxfattribs={'layer':'GR-SECTION-WATERPROOF'})
+    # wall stone below; above: wall stone (typical) or the balustrade by others
+    stone([(0,-E),(t,-E),(t,0),(0,0)])
+    if bal:
+        above=[(0,H),(t,H),(t,H+E),(0,H+E)]
+        block.add_lwpolyline(above,close=True,dxfattribs={'layer':'GR-SECTION-FRAME'});_fill(block,above,'GR-SECTION-FRAME',3,'ANSI37',1.5)
+    else:stone([(0,H),(t,H),(t,H+E),(0,H+E)])
+    for y in (-E,H+E):block.add_line((-10,y),(t+10,y),dxfattribs={'layer':'GR-SECTION-BREAK'})
+    # top and bottom returns
+    stone([(-Pt,H-t),(t,H-t),(t,H),(-Pt,H)])
+    stone([(-Pb,0),(t,0),(t,t),(-Pb,t)])
+    # sloped face, optionally split (lower piece from the bottom return) with a joint
+    A=(xo(H-t),H-t);B=(xo(t),t);L=g['L'];u=((A[0]-B[0])/L,(A[1]-B[1])/L)
+    along=lambda q:(B[0]+u[0]*q,B[1]+u[1]*q)
+    piece=lambda q0,q1:[along(q0),along(q1),(along(q1)[0]+s,along(q1)[1]),(along(q0)[0]+s,along(q0)[1])]
+    split=v.get('face_split_mm');joint=v.get('face_joint_mm')
+    upper0=split+joint if split else 0
+    if split:stone(piece(0,split))
+    up=piece(upper0,L)
+    gw=v.get('groove_width_mm')
+    if gw:  # groove cut into the outer face, measured down the face from its top
+        n=(u[1],-u[0]) if u[1]>0 else (-u[1],u[0])  # unit normal pointing into the stone (+x side)
+        if n[0]<0:n=(-n[0],-n[1])
+        q1=L-v['groove_offset_mm'];q0=q1-gw;dp=v['groove_depth_mm']
+        a,b=along(q0),along(q1)
+        notch=[a,(a[0]+n[0]*dp,a[1]+n[1]*dp),(b[0]+n[0]*dp,b[1]+n[1]*dp),b]
+        up=[up[0]]+notch+up[1:]
+    stone(up)
+    # U-channel frame box, clear of the stone by the channel clearance, against the substrate
+    yb,yt=t+clr,H-t-clr
+    outer=[(xo(yb)+s+clr,yb),(sx-1,yb),(sx-1,yt),(xo(yt)+s+clr,yt)]
+    inner=[(xo(yb+cd)+s+clr+cd,yb+cd),(sx-1-cd,yb+cd),(sx-1-cd,yt-cd),(xo(yt-cd)+s+clr+cd,yt-cd)]
+    block.add_lwpolyline(outer,close=True,dxfattribs={'layer':'GR-SECTION-CHANNEL'})
+    block.add_lwpolyline(inner,close=True,dxfattribs={'layer':'GR-SECTION-CHANNEL'})
+    h=block.add_hatch(color=1,dxfattribs={'layer':'GR-SECTION-CHANNEL'})
+    h.paths.add_polyline_path(outer,is_closed=True);h.paths.add_polyline_path(inner,is_closed=True)
+    # spring nuts + bolts from the frame into the returns and the face (symbolic, design pending)
+    nuts=[]
+    for fx in (.35,.7):
+        for y0,sg in ((yt,1),(yb,-1)):
+            x=outer[3][0]+(outer[2][0]-outer[3][0])*fx if sg>0 else outer[0][0]+(outer[1][0]-outer[0][0])*fx
+            block.add_lwpolyline([(x-cw/4,y0),(x+cw/4,y0),(x+cw/4,y0+sg*8),(x-cw/4,y0+sg*8)],close=True,dxfattribs={'layer':'GR-SECTION-FIXING'})
+            block.add_line((x,y0),(x,y0+sg*(clr+t*.6)),dxfattribs={'layer':'GR-SECTION-FIXING'});nuts.append((x,y0+sg*4))
+    # L angles + fix bolts into the substrate
+    angles=[]
+    for y0 in (yb+cd+40,yt-cd-40):
+        la=[(sx-1-cd-30,y0),(sx-1-cd,y0),(sx-1-cd,y0+30),(sx-1-cd-3,y0+30),(sx-1-cd-3,y0+3),(sx-1-cd-30,y0+3)]
+        block.add_lwpolyline(la,close=True,dxfattribs={'layer':'GR-SECTION-SUPPORT'})
+        block.add_line((sx-1-cd,y0+15),(sx+70,y0+15),dxfattribs={'layer':'GR-SECTION-FIXING'});angles.append((sx-1-cd-15,y0+1.5))
+    led_t=None
+    if split and specs.get('led'):
+        q=split+joint/2;p=along(q);led_t=(p[0]+s*.6,p[1])
+        block.add_circle(led_t,max(2,min(joint,s)/3),dxfattribs={'layer':'GR-SECTION-FIXING'})
+    if ins:  # confirmed rockwool on the substrate above and below the crown
+        for a,b in ((-E,0),(H,H+E)):
+            band=[(sx-1-ins,a),(sx-1,a),(sx-1,b),(sx-1-ins,b)]
+            block.add_lwpolyline(band,close=True,dxfattribs={'layer':'GR-SECTION-INSULATION'});_fill(block,band,'GR-SECTION-INSULATION',51)
+    # verified dimensions only (text enlarged: this drawing is shrunk more on the sheet)
+    k=2.0
+    _dim(block,(-Pt,0),(-Pt,H),(-Pt-60,0),90,k=k)
+    _dim(block,(-Pt,H),(0,H),(0,H+E+50),k=k)
+    _dim(block,(-Pb,0),(0,0),(0,-E-50),k=k)
+    _dim(block,(0,H+E-20),(t,H+E-20),(0,H+E+50),k=k)
+    _dim(block,(t,H+E-20),(sx,H+E-20),(0,H+E+50),k=k)
+    _aligned_dim(block,A,B,-90,k=k)
+    if split:
+        _aligned_dim(block,B,along(split),30,k=k)
+        _aligned_dim(block,along(split),along(upper0),30,k=k)
+    if gw:_aligned_dim(block,along(q0),along(q1),-30,k=k)
+    # labels: stone-side items on the left, substrate-side items on the right; each side ordered
+    # by height so leaders do not cross
+    left=[(((outer[2][0]+outer[3][0])/2,yt-cd/2),f"U-CHANNEL FRAME {cw:g} x {cd:g} x {gg:g}"),
+          (nuts[0],'SPRING NUT + BOLT - DESIGN PENDING'),
+          ((-Pt*.5,H-t/2),f"STONE CLADDING {t:g} MM")]
+    right=[((sx+100,H*.5),'SUBSTRATE: '+str(d.get('substrate') or 'PER PROJECT')),
+           ((sx-1,H+E*.6),'WATERPROOFING: '+specs.get('waterproofing','RFI')),
+           (angles[0],'L ANGLE + FIX BOLT - DESIGN PENDING')]
+    if bal:right.append(((t/2,H+E*.5),specs['balustrade']))
+    if led_t:left.append((led_t,'LED: '+specs['led']))
+    if gw:left.append((along((q0+q1)/2),f"GROOVE {gw:g} x {v['groove_depth_mm']:g} MM"))
+    if ins:right.append(((sx-1-ins/2,-E*.5),f"ROCKWOOL {ins:g} MM"))
+    for group,lx,rt in ((left,-Pt-200,True),(right,sx+260,False)):
+        ys=[p[1] for p,_ in group];top,bottom=max(ys)+60,min(ys)-60
+        step=(top-bottom)/max(len(group)-1,1)
+        for n,(target,text) in enumerate(sorted(group,key=lambda l:-l[0][1])):
+            _label(block,target,text,(lx,top-n*step),height=LABEL_H*K,right=rt)
+    _title_bubble(block,d,K)
+
+
 PER_SHEET=2
 CHAR_W=1.05  # AutoCAD txt/Standard font: measured ~1.0 x height per character (ezdxf estimates narrower)
 
@@ -598,7 +779,7 @@ def annotate_package(doc, package):
         if d['missing']:
             sheet.add_mtext('RFI - GEOMETRY WITHHELD\\P'+', '.join(d['missing']),dxfattribs={'insert':(x+5,y+H-22),'width':380,'char_height':2.5,'layer':'GR-SECTION-RFI'})
         else:
-            block=doc.blocks.new(d['id']);{'WALL_CORNER':draw_corner,'WALL_BASE':draw_base}.get(d['side'],draw_section)(block,d)
+            block=doc.blocks.new(d['id']);{'WALL_CORNER':draw_corner,'WALL_BASE':draw_base,'WALL_CROWN':draw_crown}.get(d['side'],draw_section)(block,d)
             bounds=_plot_extents(block);width=bounds.size.x;height=bounds.size.y;scale=min(290/width,98/height)
             sheet.add_blockref(block.name,(x+4-bounds.extmin.x*scale,y+13-bounds.extmin.y*scale),dxfattribs={'xscale':scale,'yscale':scale})
             m.add_blockref(block.name,((i%4)*1500,-4000-(i//4)*1500))
@@ -607,6 +788,10 @@ def annotate_package(doc, package):
                 summary=[f"Stone: {d['stone_thickness_mm']:g} mm",f"Cavity: {v['cavity_mm']:g} mm",f"Ground clearance: {v['ground_clearance_mm']:g} mm",f"Start angle: L{v['start_angle_leg_mm']:g} x {v['start_angle_leg_mm']:g} x {v['start_angle_thickness_mm']:g}",f"U: {v['channel_width_mm']:g} x {v['channel_depth_mm']:g} x {v['channel_gauge_mm']:g}"]
                 if 'mortar_backfill_mm' in v:summary.append(f"Mortar backfill: {v['mortar_backfill_mm']:g} mm")
                 if 'insulation_termination_mm' in v:summary.append(f"Insulation from: +{v['insulation_termination_mm']:g} mm")
+            elif d['side']=='WALL_CROWN':
+                summary=[f"Stone: {d['stone_thickness_mm']:g} mm",f"Crown height: {v['crown_height_mm']:g} mm",f"Projection top / bottom: {v['top_projection_mm']:g} / {v['bottom_projection_mm']:g} mm",f"Cavity: {v['cavity_mm']:g} mm",f"U frame: {v['channel_width_mm']:g} x {v['channel_depth_mm']:g} x {v['channel_gauge_mm']:g}"]
+                if 'face_split_mm' in v:summary.append(f"Face split: {v['face_split_mm']:g} + joint {v['face_joint_mm']:g} mm")
+                if 'groove_width_mm' in v:summary.append(f"Groove: {v['groove_width_mm']:g} x {v['groove_depth_mm']:g} mm")
             elif d['side']=='WALL_CORNER':
                 summary=[f"Stone: {d['stone_thickness_mm']:g} mm",f"Cavity: {v['cavity_mm']:g} mm",f"U: {v['channel_width_mm']:g} x {v['channel_depth_mm']:g} x {v['channel_gauge_mm']:g}",f"Corner: {d['corner_kind']} {d['corner_position']}",'Joint: '+CORNER_JOINTS[d['corner_joint']]]
             else:
@@ -618,7 +803,7 @@ def annotate_package(doc, package):
             sheet.add_text('DISPLAY NTS / BLOCK 1:1 mm',height=2,dxfattribs={'insert':(x+300,y+11)})
         sheet.add_text('Fixing connections / edge machining: design pending',height=2,dxfattribs={'insert':(x+300,y+5),'layer':'GR-SECTION-RFI'})
         px,py=d['point_mm'];side=d['side'];dx=-150 if side=='JAMB_LEFT' or d.get('corner_position')=='LEFT' else 150
-        dy=100 if side=='HEAD' else (-140 if side in ('SILL','THRESHOLD','BASE','WALL_BASE') else 80)
+        dy=100 if side in ('HEAD','WALL_CROWN') else (-140 if side in ('SILL','THRESHOLD','BASE','WALL_BASE') else 80)
         layer='GR-SECTION-RFI' if d['missing'] else 'GR-SECTION-LINK'
         m.add_line((px,py),(px+dx,py+dy),dxfattribs={'layer':layer})
         m.add_text(f"{d['sheet']}/{d['view']}",height=25,dxfattribs={'insert':(px+dx,py+dy),'layer':layer})

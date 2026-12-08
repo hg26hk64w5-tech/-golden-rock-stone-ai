@@ -1,7 +1,7 @@
 # Golden Rock Stone AI v1.7.0
 
 Status (8 Dec 2026): app 1.7.0 with login/roles (see the v1.7.0 section at the end), plus the
-GRES shop-drawing work listed below. Suite: 167 tests (`python -m unittest discover`) + 83 GRES
+GRES shop-drawing work listed below. Suite: 167 tests (`python -m unittest discover`) + 93 GRES
 engine tests (`python -m unittest discover -s gres_engine`), all passing. Everything is still a
 coordination draft: no fabrication or ordering release. Known gaps measured against the
 reference videos and supplier set: `WEAKNESSES_REVIEW_AR.md`.
@@ -17,6 +17,16 @@ reference videos and supplier set: `WEAKNESSES_REVIEW_AR.md`.
   Internal corners stay `RFI_REQUIRED` (`INTERNAL_CORNER_DETAIL_NOT_IMPLEMENTED`).
 - **Wall base / first course**: ground clearance, load-bearing start angle, restraint U-channel,
   optional mortar backfill and insulation termination; bearing >= t/2 and not beyond the face.
+- **Typical crown and roof-at-balustrade crown** (reference p.8): `wall.crown = {kind TYPICAL|BALUSTRADE,
+  crown_height_mm, top_projection_mm, bottom_projection_mm, waterproofing}`, plus `balustrade`
+  (spec, BALUSTRADE only) and optional groups `face_split_mm + face_joint_mm` (+ `led`) and
+  `groove_width_mm + groove_depth_mm + groove_offset_mm`. Projections are measured from the
+  finished wall stone face to the outer edge of each return; the groove offset is measured down
+  the sloped face from its top. Vertical section: top return, sloped face (one piece or split),
+  bottom return, U-channel frame box, spring nuts, L angles + fix bolts (design pending),
+  substrate, waterproofing, confirmed rockwool. Checks: height > two returns, face fits both
+  projections, split/groove fit the face, groove depth < t/2, room for the frame; any failure
+  is an RFI in `coordination.wall_rfis` and blocks release.
 - **Stone numbering**: one `ST-xx` mark per distinct material/thickness/size/edge work, marks
   under each panel on the elevations, paginated SN schedule (NOT FOR ORDERING).
 - **Geometry picked in AutoCAD** (`GRPICKWALL` / `GRPICKOPENING`): each value records its drawing
@@ -94,7 +104,7 @@ Enter the verified width and height of one solid wall segment, choose the system
 
 ## Verification
 
-Current (8 Dec 2026): 167 + 83 GRES engine tests pass; CI (`.github/workflows/gres.yml`) runs
+Current (8 Dec 2026): 167 + 93 GRES engine tests pass; CI (`.github/workflows/gres.yml`) runs
 both. The paragraphs below are the historical v1.4/v1.5 record.
 
 61 tests passed, zero skipped, using the actual supplied fixtures/AR-509.pdf and real FastAPI TestClient (see test-results.txt; this is the v1.4 merge run, reproduced independently by a second review pass using direct calls into cladding.py/drawing_engine.py against the same fixture and assertions, since a real FastAPI install was unavailable in that review environment). JavaScript syntax passed. White interface and module inputs checked in a local browser. Tests include PDF/ZIP processing, correct sheet numbering, natural-stone filtering (ECLM-01 is not a proposed stone zone), archive failures/limits, variable wall widths, separate channel layers, and 30mm survey setting-out.
