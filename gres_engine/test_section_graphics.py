@@ -133,5 +133,14 @@ class SheetLegibility(unittest.TestCase):
                 continue
             for ref in lay.query('INSERT'):
                 ext = bbox.extents([ref])
-                self.assertGreaterEqual(ext.extmin.x, 10); self.assertLessEqual(ext.extmax.x, 410)
-                self.assertGreaterEqual(ext.extmin.y, 10); self.assertLessEqual(ext.extmax.y, 287)
+                # AutoCAD puts the layout origin on the printable-area corner: A3 - 10 mm margins
+                self.assertGreaterEqual(ext.extmin.x, 0); self.assertLessEqual(ext.extmax.x, 400)
+                self.assertGreaterEqual(ext.extmin.y, 0); self.assertLessEqual(ext.extmax.y, 277)
+
+    def test_sheet_frames_inside_printable_area(self):
+        from ezdxf import bbox
+        for lay in self.doc.layouts:
+            if lay.name.startswith('DT-'):
+                ext = bbox.extents(e for e in lay if e.dxftype() != 'VIEWPORT')
+                self.assertGreaterEqual(ext.extmin.x, -0.01, lay.name); self.assertLessEqual(ext.extmax.x, 400.01, lay.name)
+                self.assertGreaterEqual(ext.extmin.y, -0.01, lay.name); self.assertLessEqual(ext.extmax.y, 277.01, lay.name)

@@ -241,12 +241,13 @@ def annotate_package(doc, package):
     for i,d in enumerate(package['details']):
         if i%PER_SHEET==0:
             sheet=doc.layouts.new(f'DT-{i//PER_SHEET+1:03d}');sheet.page_setup(size=(420,297),margins=(10,10,10,10))
-            sheet.add_text('U-CHANNEL INTERFACES / COORDINATION DRAFT',height=4,dxfattribs={'insert':(10,282),'layer':'GR-SECTION-NOTE'})
-            sheet.add_text('HDG STEEL / NO SECONDARY FRAME / NOT FOR CONSTRUCTION',height=2.5,dxfattribs={'insert':(10,276),'layer':'GR-SECTION-RFI'})
-            sheet.add_text('Black: stone | Red: U-channel | Green: frame envelope | Cyan: waterproofing | Magenta: sealant/RFI',height=2,dxfattribs={'insert':(10,271)})
+            sheet.add_text('U-CHANNEL INTERFACES / COORDINATION DRAFT',height=4,dxfattribs={'insert':(0,272),'layer':'GR-SECTION-NOTE'})
+            sheet.add_text('HDG STEEL / NO SECONDARY FRAME / NOT FOR CONSTRUCTION',height=2.5,dxfattribs={'insert':(0,266),'layer':'GR-SECTION-RFI'})
+            sheet.add_text('Black: stone | Red: U-channel | Green: frame envelope | Cyan: waterproofing | Magenta: sealant/RFI',height=2,dxfattribs={'insert':(0,261)})
         d['sheet']=sheet.name;d['view']=i%PER_SHEET+1
-        # one detail per full-width band, so labels stay readable when plotted
-        x=10;y=140-(i%PER_SHEET)*128;W=400;H=126
+        # one detail per full-width band, so labels stay readable when plotted.
+        # Layout origin = printable-area corner in AutoCAD (A3 with 10 mm margins -> 400 x 277).
+        x=0;y=130-(i%PER_SHEET)*129;W=400;H=125
         _rect(sheet,x,y,W,H,'GR-SECTION-NOTE')
         title=f"{d['view']} | {d['side']} | {d['opening_id']}"
         sheet.add_mtext(title,dxfattribs={'insert':(x+4,y+H-4),'width':290,'char_height':3})
