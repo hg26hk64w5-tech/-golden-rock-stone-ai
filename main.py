@@ -246,6 +246,14 @@ def javascript():
 def health():
     return {"status": "ok", "service": "Golden Rock Stone AI"}
 
+@app.get("/picks", response_class=HTMLResponse)
+def picks_page(http: Request):
+    """Geometry picked in AutoCAD + the system template form that turns it into a GRES submission."""
+    import gres_picks
+    user = http.state.user
+    return gres_picks.picks_page(user, gres_picks.get_store().draft(user["id"]))
+
+
 @app.get("/", response_class=HTMLResponse)
 def home(http: Request):
     with open(os.path.join(os.path.dirname(__file__), "index.html"), "r", encoding="utf-8") as f:

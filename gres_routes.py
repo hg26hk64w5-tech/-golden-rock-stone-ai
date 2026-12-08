@@ -190,3 +190,16 @@ def picks_delete_wall(wall_id: str, user: dict = Depends(auth.require_roles("eng
 def picks_clear(user: dict = Depends(auth.require_roles("engineer", "reviewer", "admin"))):
     _picks_call(lambda: gres_picks.get_store().clear(user["id"]))
     return {"cleared": True}
+
+
+@router.post("/picks/submission")
+def picks_submission(body: dict, user: dict = Depends(auth.require_roles("engineer", "reviewer", "admin"))):
+    """Build a GRES submission from the user's picked geometry + one confirmed system template."""
+    def run():
+        out = gres_picks.build_submission(gres_picks.get_store().draft(user["id"]), auth.actor_label(user), body)
+        try:
+            GresProjectSubmission(**out["submission"])
+        except Exception as exc:  # pydantic ValidationError -> readable 422
+            raise gres_picks.PickError(f"built submission is not valid: {exc}") from exc
+        return out
+    return _picks_call(run)

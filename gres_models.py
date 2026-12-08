@@ -43,6 +43,8 @@ class GresOpening(Strict):
     width: float = Field(gt=0)
     height: float = Field(gt=0)
     termination: Optional[Dict[str, Any]] = None
+    geometry_source: Optional[str] = Field(default=None, max_length=600,
+        description="Where the geometry came from (e.g. picked in AutoCAD: file, handle, layer, who, when)")
 
     @field_validator("x", "y", "width", "height")
     @classmethod
@@ -94,6 +96,10 @@ class GresWall(Strict):
     substrate: Optional[str] = Field(default=None, max_length=160)
     kerf_mm: float = Field(default=0.0, ge=0)
     edge_trim_mm: float = Field(default=0.0, ge=0)
+    # Wall-level details (validated in depth by the engine: verified datums or RFI).
+    corners: Optional[List[Dict[str, Any]]] = None
+    base: Optional[Dict[str, Any]] = None
+    geometry_source: Optional[str] = Field(default=None, max_length=600)
 
     @field_validator("width", "height", "stone_thickness_mm", "max_panel_height_mm", "preferred_panel_width_mm",
                       "kerf_mm", "edge_trim_mm")
