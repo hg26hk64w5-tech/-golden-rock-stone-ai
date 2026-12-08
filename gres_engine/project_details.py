@@ -81,6 +81,7 @@ def compile_package(raw, pkg):
                              **{'installation.'+f:fix[f]['source'] for f in (*FIXING_FIELDS,*OPTIONAL_FIXING_FIELDS) if _usable(f,fix.get(f))}},
                     holds=['FIXING_CONNECTION_DESIGN_PENDING','STRUCTURAL_REVIEW_PENDING','EDGE_AND_GROOVE_DESIGN_PENDING']))
         details+=_corner_details(raw,wall,panels,fix,cursor)
+        details+=_base_details(raw,wall,panels,fix,cursor)
         for p in panels:
             x,y,X,Y=p['bbox_mm']
             rows.append(dict(panel_id=p['id'],wall_id=wall['id'],material=wall['material_code'],
@@ -96,6 +97,64 @@ def compile_package(raw, pkg):
         schedule_scope='Facade face panels only; returns, copings, grooves and fabrication waste excluded.',
         allowance_note='Legacy kerf_mm is a panel joint inset, not saw-blade compensation. Separate horizontal/vertical joints pending.',
         fabrication_ready=False)
+
+
+def _fixing_values(fix):
+    """Verified installation values + RFIs for them (shared by wall-level details)."""
+    missing=['installation.'+f for f in FIXING_FIELDS if not _usable(f,fix.get(f))]
+    values={f:d['value'] for f in FIXING_FIELDS if _usable(f,(d:=fix.get(f)))}
+    for f in OPTIONAL_FIXING_FIELDS:
+        if f in fix:
+            if _usable(f,fix[f]):values[f]=fix[f]['value']
+            else:missing+=['installation.'+f]
+    for f in FIXING_FIELDS:
+        if f!='channel_clearance_mm' and f in values and values[f]<=0:missing+=['POSITIVE_'+f]
+    if all(f in values for f in FIXING_FIELDS):
+        if 2*values['channel_gauge_mm']>=min(values['channel_width_mm'],values['channel_depth_mm']):missing+=['CHANNEL_GAUGE_CONFLICT']
+        if values['channel_clearance_mm']+values['channel_depth_mm']>values['cavity_mm']:missing+=['CHANNEL_CAVITY_CONFLICT']
+        if 'insulation_mm' in values and (values['insulation_mm']<=0 or values['insulation_mm']>=values['cavity_mm']-values['channel_clearance_mm']):missing+=['INSULATION_CAVITY_CONFLICT']
+    return values,missing
+
+
+BASE_REQUIRED=('ground_clearance_mm','start_angle_leg_mm','start_angle_thickness_mm')
+BASE_OPTIONAL=('mortar_backfill_mm','insulation_termination_mm')
+
+
+def _base_details(raw,wall,panels,fix,cursor):
+    """Wall base / first course. Clearance, start angle and optional mortar/insulation levels come
+    from verified wall.base data; stone, cavity, channel from the wall's installation data."""
+    b=wall.get('base')
+    if b is None:return []
+    if not isinstance(b,dict):raise ValueError('base must be an object')
+    values,missing=_fixing_values(fix)
+    for f in BASE_REQUIRED:
+        if _usable(f,b.get(f)):values[f]=b[f]['value']
+        else:missing.append('base.'+f)
+    for f in BASE_OPTIONAL:
+        if f in b:
+            if _usable(f,b[f]):values[f]=b[f]['value']
+            else:missing.append('base.'+f)
+    if not _usable('waterproofing',b.get('waterproofing')):missing.append('base.waterproofing')
+    if wall['fixing_system']!='U_CHANNEL':missing.append('SYSTEM_DETAIL_NOT_IMPLEMENTED')
+    t=wall['stone_thickness_mm']
+    if all(f in values for f in ('start_angle_leg_mm','start_angle_thickness_mm')):
+        bearing=values['start_angle_leg_mm']-values['start_angle_thickness_mm']
+        if values['start_angle_thickness_mm']<=0 or bearing<t/2:missing.append('START_ANGLE_TOO_SHORT')
+        elif bearing>t:missing.append('START_ANGLE_VISIBLE_BEYOND_FACE')
+    if 'mortar_backfill_mm' in values and 'insulation_termination_mm' in values and values['insulation_termination_mm']<values['mortar_backfill_mm']:
+        missing.append('INSULATION_TERMINATION_CONFLICT')
+    if 'insulation_termination_mm' in values and 'insulation_mm' not in values:missing.append('installation.insulation_mm')
+    token=hashlib.sha256((raw['id']+'\0'+wall['id']+'\0WALL_BASE').encode()).hexdigest()[:12].upper()
+    tol=wall.get('kerf_mm',0)/2+.01
+    first=[p['id'] for p in panels if p['bbox_mm'][1]<=tol]
+    srcs={'base.'+f:b[f]['source'] for f in (*BASE_REQUIRED,*BASE_OPTIONAL,'waterproofing') if f in b and _usable(f,b[f])}
+    srcs.update({'installation.'+f:fix[f]['source'] for f in (*FIXING_FIELDS,*OPTIONAL_FIXING_FIELDS) if _usable(f,fix.get(f))})
+    return [dict(id='D-'+token,wall_id=wall['id'],opening_id='BASE',side='WALL_BASE',
+        missing=sorted(set(missing)),status='RFI_REQUIRED' if missing else 'COORDINATION_DRAFT',
+        values=values,stone_thickness_mm=t,point_mm=(cursor+wall['width']/2,0),panel_ids=first,
+        opening_kind='WALL',substrate=wall.get('substrate'),
+        specs={'waterproofing':b['waterproofing']['value']} if _usable('waterproofing',b.get('waterproofing')) else {},
+        sources=srcs,holds=['FIXING_CONNECTION_DESIGN_PENDING','STRUCTURAL_REVIEW_PENDING','EDGE_AND_GROOVE_DESIGN_PENDING'])]
 
 
 CORNER_JOINTS={'45_DEGREE_MITRE':'45 DEGREE MITRE','5MM_THEN_45_BIRDS_MOUTH':"5 MM THEN 45 DEGREE BIRD'S MOUTH"}
@@ -181,7 +240,7 @@ def _label(block,target,text,anchor,height=LABEL_H,right=False):
 TITLES={'JAMB_LEFT':'SECTION: TYPICAL {k} JAMB DETAIL (LEFT)','JAMB_RIGHT':'SECTION: TYPICAL {k} JAMB DETAIL (RIGHT)',
         'HEAD':'SECTION: TYPICAL {k} HEAD DETAIL','SILL':'SECTION: TYPICAL WINDOW SILL DETAIL',
         'THRESHOLD':'SECTION: TYPICAL DOOR THRESHOLD DETAIL','BASE':'SECTION: TYPICAL BASE DETAIL',
-        'WALL_CORNER':'SECTION: TYPICAL WALL CORNER DETAIL'}
+        'WALL_CORNER':'SECTION: TYPICAL WALL CORNER DETAIL','WALL_BASE':'SECTION: TYPICAL WALL BASE DETAIL'}
 
 
 def section_title(d):
@@ -276,6 +335,75 @@ def draw_corner(block,d):
     for n,(target,text) in enumerate(sorted(labels,key=lambda l:-l[0][1])):
         _label(block,target,text,(lx,top-n*step),height=LABEL_H*K,right=True)
     _label(block,((cav+T)/2,(cav+T)/2),'CORNER JOINT: '+CORNER_JOINTS[d['corner_joint']],(T+10,T+110),height=LABEL_H*K,right=True)
+    _title_bubble(block,d,K)
+
+
+def draw_base(block,d):
+    """Vertical section at the wall base. Stone outer face on x=0, substrate face on x=sx,
+    finished ground on y=0. Shown heights above the first course are graphic only."""
+    import math
+    from ezdxf.math import Matrix44
+    v=d['values'];t=d['stone_thickness_mm'];cav=v['cavity_mm'];clr=v['channel_clearance_mm']
+    g0=v['ground_clearance_mm'];leg=v['start_angle_leg_mm'];at=v['start_angle_thickness_mm']
+    mh=v.get('mortar_backfill_mm');term=v.get('insulation_termination_mm');ins=v.get('insulation_mm')
+    sx=t+cav;H=g0+max(360,(mh or 0)+120,(term or 0)+120);K=1.5
+    # ground and substrate
+    block.add_line((-160,0),(sx+220,0),dxfattribs={'layer':'GR-SECTION-GROUND'})
+    earth=[(-160,0),(sx,0),(sx,-60),(-160,-60)]
+    _fill(block,earth,'GR-SECTION-GROUND',8,'EARTH',2)
+    sub=[(sx,-80),(sx+200,-80),(sx+200,H),(sx,H)]
+    block.add_lwpolyline(sub,close=True,dxfattribs={'layer':'GR-SECTION-SUBSTRATE'});_fill(block,sub,'GR-SECTION-SUBSTRATE',8,'ANSI31',4)
+    if mh:
+        mortar=[(t,g0),(sx,g0),(sx,g0+mh),(t,g0+mh)]
+        block.add_lwpolyline(mortar,close=True,dxfattribs={'layer':'GR-SECTION-MORTAR'});_fill(block,mortar,'GR-SECTION-MORTAR',9)
+    block.add_line((sx-1,-60),(sx-1,H),dxfattribs={'layer':'GR-SECTION-WATERPROOF'})
+    # first course stone
+    st=[(0,g0),(t,g0),(t,H),(0,H)]
+    block.add_lwpolyline(st,close=True,dxfattribs={'layer':'GR-SECTION-STONE'});_fill(block,st,'GR-SECTION-STONE',30)
+    block.add_line((-10,H),(t+10,H),dxfattribs={'layer':'GR-SECTION-BREAK'})
+    # load-bearing start angle under the stone, bracket across the cavity to the substrate
+    ang=[(t+at-leg,g0-at),(t+at,g0-at),(t+at,g0-at+leg),(t,g0-at+leg),(t,g0),(t+at-leg,g0)]
+    block.add_lwpolyline(ang,close=True,dxfattribs={'layer':'GR-SECTION-SUPPORT'});_fill(block,ang,'GR-SECTION-SUPPORT',6)
+    ay=g0-at+leg*.4
+    arm=[(t+at,ay),(sx-1,ay),(sx-1,ay+2*at),(t+at,ay+2*at)]
+    block.add_lwpolyline(arm,close=True,dxfattribs={'layer':'GR-SECTION-SUPPORT'})
+    block.add_line((sx,ay+at),(sx+70,ay+at),dxfattribs={'layer':'GR-SECTION-FIXING'})
+    # restraint U-channel higher up (drawn in the wall's plan frame, turned into the section)
+    n0=len(block);cy=g0+(mh or 0)+(H-g0-(mh or 0))*.55
+    ch_t,nut_t=_channel(block,cy,cav-clr,cav-clr-v['channel_depth_mm'],v)
+    tr=Matrix44.chain(Matrix44.z_rotate(math.pi/2),Matrix44.translate(sx,0,0))
+    for e in list(block)[n0:]:
+        pat=(e.dxf.pattern_name,e.dxf.pattern_scale,e.dxf.color) if e.dxftype()=='HATCH' and e.pattern else None
+        e.transform(tr)
+        if pat:e.set_pattern_fill(pat[0],color=pat[2],scale=pat[1])
+    rot=lambda p:(sx-p[1],p[0])
+    if ins and term is not None:  # rockwool from its confirmed termination level, cut round the channel
+        cw=v['channel_width_mm']
+        for a,b in ((term,cy-cw/2-4),(cy+cw/2+4,H)):
+            if b-a>1:
+                band=[(sx-1-ins,a),(sx-1,a),(sx-1,b),(sx-1-ins,b)]
+                block.add_lwpolyline(band,close=True,dxfattribs={'layer':'GR-SECTION-INSULATION'});_fill(block,band,'GR-SECTION-INSULATION',51)
+    # verified dimensions
+    _dim(block,(-30,0),(-30,g0),(-70,0),90)
+    _dim(block,(0,H-40),(t,H-40),(0,H+30))
+    _dim(block,(t,H-40),(sx,H-40),(0,H+30))
+    if mh:_dim(block,(t+5,g0),(t+5,g0+mh),(-110,0),90)
+    if term is not None:_dim(block,(sx+200,0),(sx+200,term),(sx+240,0),90)
+    # labels on the right, ordered by height
+    labels=[((t/2,H-80),f"STONE CLADDING {t:g} MM"),
+            ((t+at-leg/2,g0-at/2),f"START ANGLE L{leg:g} x {leg:g} x {at:g} - LOAD-BEARING"),
+            (((t+sx)/2,ay+at),'SUPPORT BRACKET + ANCHOR - DESIGN PENDING'),
+            (rot(ch_t),f"U-CHANNEL {v['channel_width_mm']:g} x {v['channel_depth_mm']:g} x {v['channel_gauge_mm']:g} - RESTRAINT"),
+            (rot(nut_t),'SPRING NUT + BOLT - DESIGN PENDING'),
+            ((sx+100,H*.75),'SUBSTRATE: '+str(d.get('substrate') or 'PER PROJECT')),
+            ((sx-1,H*.9),'WATERPROOFING: '+d.get('specs',{}).get('waterproofing','RFI')),
+            ((sx+150,0),'FINISHED GROUND LEVEL')]
+    if mh:labels.append(((t+cav/3,g0+mh/2),f"MORTAR BACKFILL {mh:g} MM"))
+    if ins and term is not None:labels.append(((sx-1-ins/2,(term+H)/2),f"ROCKWOOL {ins:g} MM - TERMINATES +{term:g}"))
+    ys=[p[1] for p,_ in labels];top,bottom=max(ys)+40,min(ys)-40
+    step=(top-bottom)/max(len(labels)-1,1);lx=sx+200+70
+    for n,(target,text) in enumerate(sorted(labels,key=lambda l:-l[0][1])):
+        _label(block,target,text,(lx,top-n*step),height=LABEL_H*K)
     _title_bubble(block,d,K)
 
 
@@ -399,7 +527,7 @@ def _plot_extents(block):
 def annotate_package(doc, package):
     from ezdxf import bbox
     colors={'STONE':7,'FRAME':3,'CHANNEL':1,'SUBSTRATE':8,'WATERPROOF':4,'DIM':2,'BREAK':8,'NOTE':7,'RFI':6,'LINK':5,'SEALANT':6,
-            'LEADER':5,'LABEL':5,'TITLE':7,'FIXING':1,'INSULATION':51}
+            'LEADER':5,'LABEL':5,'TITLE':7,'FIXING':1,'INSULATION':51,'MORTAR':9,'SUPPORT':6,'GROUND':8}
     for name,color in colors.items():
         layer='GR-SECTION-'+name
         if layer not in doc.layers:doc.layers.add(layer,color=color)
@@ -421,12 +549,16 @@ def annotate_package(doc, package):
         if d['missing']:
             sheet.add_mtext('RFI - GEOMETRY WITHHELD\\P'+', '.join(d['missing']),dxfattribs={'insert':(x+5,y+H-22),'width':380,'char_height':2.5,'layer':'GR-SECTION-RFI'})
         else:
-            block=doc.blocks.new(d['id']);(draw_corner if d['side']=='WALL_CORNER' else draw_section)(block,d)
+            block=doc.blocks.new(d['id']);{'WALL_CORNER':draw_corner,'WALL_BASE':draw_base}.get(d['side'],draw_section)(block,d)
             bounds=_plot_extents(block);width=bounds.size.x;height=bounds.size.y;scale=min(290/width,98/height)
             sheet.add_blockref(block.name,(x+4-bounds.extmin.x*scale,y+13-bounds.extmin.y*scale),dxfattribs={'xscale':scale,'yscale':scale})
             m.add_blockref(block.name,((i%4)*1500,-4000-(i//4)*1500))
             v=d['values']
-            if d['side']=='WALL_CORNER':
+            if d['side']=='WALL_BASE':
+                summary=[f"Stone: {d['stone_thickness_mm']:g} mm",f"Cavity: {v['cavity_mm']:g} mm",f"Ground clearance: {v['ground_clearance_mm']:g} mm",f"Start angle: L{v['start_angle_leg_mm']:g} x {v['start_angle_leg_mm']:g} x {v['start_angle_thickness_mm']:g}",f"U: {v['channel_width_mm']:g} x {v['channel_depth_mm']:g} x {v['channel_gauge_mm']:g}"]
+                if 'mortar_backfill_mm' in v:summary.append(f"Mortar backfill: {v['mortar_backfill_mm']:g} mm")
+                if 'insulation_termination_mm' in v:summary.append(f"Insulation from: +{v['insulation_termination_mm']:g} mm")
+            elif d['side']=='WALL_CORNER':
                 summary=[f"Stone: {d['stone_thickness_mm']:g} mm",f"Cavity: {v['cavity_mm']:g} mm",f"U: {v['channel_width_mm']:g} x {v['channel_depth_mm']:g} x {v['channel_gauge_mm']:g}",f"Corner: {d['corner_kind']} {d['corner_position']}",'Joint: '+CORNER_JOINTS[d['corner_joint']]]
             else:
                 summary=[f"Stone: {d['stone_thickness_mm']:g} mm",f"Joint: {v['joint_mm']:g} mm",f"Return: {v['return_depth_mm']:g} mm",f"Frame offset: {v['frame_offset_mm']:g} mm",f"Frame: {v['frame_depth_mm']:g} x {v['frame_width_mm']:g}",f"Cavity: {v['cavity_mm']:g} mm",f"U: {v['channel_width_mm']:g} x {v['channel_depth_mm']:g} x {v['channel_gauge_mm']:g}"]
@@ -437,7 +569,7 @@ def annotate_package(doc, package):
             sheet.add_text('DISPLAY NTS / BLOCK 1:1 mm',height=2,dxfattribs={'insert':(x+300,y+11)})
         sheet.add_text('Fixing connections / edge machining: design pending',height=2,dxfattribs={'insert':(x+300,y+5),'layer':'GR-SECTION-RFI'})
         px,py=d['point_mm'];side=d['side'];dx=-150 if side=='JAMB_LEFT' or d.get('corner_position')=='LEFT' else 150
-        dy=100 if side=='HEAD' else (-140 if side in ('SILL','THRESHOLD','BASE') else 80)
+        dy=100 if side=='HEAD' else (-140 if side in ('SILL','THRESHOLD','BASE','WALL_BASE') else 80)
         layer='GR-SECTION-RFI' if d['missing'] else 'GR-SECTION-LINK'
         m.add_line((px,py),(px+dx,py+dy),dxfattribs={'layer':layer})
         m.add_text(f"{d['sheet']}/{d['view']}",height=25,dxfattribs={'insert':(px+dx,py+dy),'layer':layer})
