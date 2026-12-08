@@ -1,6 +1,31 @@
-# Golden Rock Stone AI v1.6
+# Golden Rock Stone AI v1.7.0
 
-## Automatic work-area detection
+Status (8 Dec 2026): app 1.7.0 with login/roles (see the v1.7.0 section at the end), plus the
+GRES shop-drawing work listed below. Suite: 167 tests (`python -m unittest discover`) + 83 GRES
+engine tests (`python -m unittest discover -s gres_engine`), all passing. Everything is still a
+coordination draft: no fabrication or ordering release. Known gaps measured against the
+reference videos and supplier set: `WEAKNESSES_REVIEW_AR.md`.
+
+## Since 1.7.0 (8 Dec 2026)
+
+- **Opening sections at shop-drawing quality** (JAMB_LEFT / JAMB_RIGHT as its mirror / HEAD /
+  SILL / THRESHOLD): filled stone, hatched substrate, waterproofing, optional confirmed rockwool,
+  U-channel + spring nut, frame by others, sealant, ordered non-crossing leaders, title bubble.
+- **DT sheets plot readably**: A3, content inside the printable area, 2 full-width details per
+  sheet, labels >= 1.8 mm, label widths budgeted with AutoCAD's font.
+- **External wall corner** (plan section): `45_DEGREE_MITRE` or `5MM_THEN_45_BIRDS_MOUTH`.
+  Internal corners stay `RFI_REQUIRED` (`INTERNAL_CORNER_DETAIL_NOT_IMPLEMENTED`).
+- **Wall base / first course**: ground clearance, load-bearing start angle, restraint U-channel,
+  optional mortar backfill and insulation termination; bearing >= t/2 and not beyond the face.
+- **Stone numbering**: one `ST-xx` mark per distinct material/thickness/size/edge work, marks
+  under each panel on the elevations, paginated SN schedule (NOT FOR ORDERING).
+- **Geometry picked in AutoCAD** (`GRPICKWALL` / `GRPICKOPENING`): each value records its drawing
+  source; `POST /api/gres/picks/submission` builds a submission with one confirmed system
+  template; page `/picks`. Opening terminations remain open items, never filled.
+- **Slab cutting plan** (slabs to order, yield, S04 sheet): implemented and tested, parked
+  (not enabled in the workflow).
+
+## Automatic work-area detection (v1.6)
 
 Batch upload now proposes selectable external-wall work areas from elevation, facade,
 cladding and wall-section text even when the finish legend is located on another sheet.
@@ -68,6 +93,9 @@ Enter the verified width and height of one solid wall segment, choose the system
 - Preserves drawing_engine.py, wall_module, explicit channel layout, variable wall widths, thickness setting-out correction, RFI logic, SVG sheet selection and DXF export.
 
 ## Verification
+
+Current (8 Dec 2026): 167 + 83 GRES engine tests pass; CI (`.github/workflows/gres.yml`) runs
+both. The paragraphs below are the historical v1.4/v1.5 record.
 
 61 tests passed, zero skipped, using the actual supplied fixtures/AR-509.pdf and real FastAPI TestClient (see test-results.txt; this is the v1.4 merge run, reproduced independently by a second review pass using direct calls into cladding.py/drawing_engine.py against the same fixture and assertions, since a real FastAPI install was unavailable in that review environment). JavaScript syntax passed. White interface and module inputs checked in a local browser. Tests include PDF/ZIP processing, correct sheet numbering, natural-stone filtering (ECLM-01 is not a proposed stone zone), archive failures/limits, variable wall widths, separate channel layers, and 30mm survey setting-out.
 

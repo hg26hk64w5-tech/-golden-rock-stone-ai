@@ -1,3 +1,14 @@
+# Validation — 8 December 2026 (app 1.7.0 + GRES details, commit `6315424`)
+
+* `python -m unittest discover`: **167 tests passed** (Linux, Python 3.11, pinned requirements).
+* `python -m unittest discover -s gres_engine`: **83 tests passed**.
+* Covers login/roles/AutoCAD keys, per-user data, GRES approval store, picks -> submission,
+  opening/corner/base sections, sheet legibility, stone numbering, slab nesting, upload safety.
+* Not run here: live AutoCAD plot check of the DT/SN sheets, Docker/Railway deploy, browser pass.
+  These tests verify software behaviour, not engineering certification.
+
+---
+
 # Local validation — 11 September 2026
 
 Source: GitHub main snapshot `7da5b8a`. Updated application v0.2.
