@@ -8,6 +8,8 @@ from coordination import _usable, _plain
 
 GEOMETRY_FIELDS=('joint_mm','frame_offset_mm','frame_depth_mm','frame_width_mm','return_depth_mm')
 FIXING_FIELDS=('cavity_mm','channel_width_mm','channel_depth_mm','channel_gauge_mm','channel_clearance_mm')
+# Optional, drawn only when confirmed: rockwool between the channels, against the substrate.
+OPTIONAL_FIXING_FIELDS=('insulation_mm',)
 
 
 def compile_package(raw, pkg):
@@ -46,6 +48,13 @@ def compile_package(raw, pkg):
                 if all(f in values for f in FIXING_FIELDS):
                     if 2*values['channel_gauge_mm']>=min(values['channel_width_mm'],values['channel_depth_mm']):missing+=['CHANNEL_GAUGE_CONFLICT']
                     if values['channel_clearance_mm']+values['channel_depth_mm']>values['cavity_mm']:missing+=['CHANNEL_CAVITY_CONFLICT']
+                for f in OPTIONAL_FIXING_FIELDS:
+                    if f in fix:
+                        if _usable(f,fix[f]):values[f]=fix[f]['value']
+                        else:missing+=['installation.'+f]
+                if 'insulation_mm' in values and all(f in values for f in ('cavity_mm','channel_clearance_mm')):
+                    # rockwool must leave the stone-side clearance open
+                    if values['insulation_mm']<=0 or values['insulation_mm']>=values['cavity_mm']-values['channel_clearance_mm']:missing+=['INSULATION_CAVITY_CONFLICT']
                 if 'return_depth_mm' in values and values['return_depth_mm']<=wall['stone_thickness_mm']:missing+=['RETURN_DEPTH_CONFLICT']
                 if all(f in values for f in ('frame_offset_mm','frame_depth_mm','return_depth_mm')):
                     if values['frame_offset_mm']<0 or values['frame_offset_mm']+values['frame_depth_mm']>values['return_depth_mm']:missing+=['FRAME_RETURN_CONFLICT']
@@ -66,8 +75,10 @@ def compile_package(raw, pkg):
                 details.append(dict(id='D-'+token,wall_id=wall['id'],opening_id=op['id'],side=side,
                     missing=sorted(set(missing)),status='RFI_REQUIRED' if missing else 'COORDINATION_DRAFT',
                     values=values,stone_thickness_mm=wall['stone_thickness_mm'],point_mm=pt,panel_ids=adjacent,
+                    opening_kind=kind,substrate=wall.get('substrate'),
+                    specs={f:data[f]['value'] for f in ('sealant','waterproofing') if _usable(f,data.get(f))},
                     sources={**{('termination.sections.'+side+'.' if f in sections.get(side,{}) else 'termination.')+f:data[f]['source'] for f in needed+['sealant','waterproofing'] if _usable(f,data.get(f))},
-                             **{'installation.'+f:fix[f]['source'] for f in FIXING_FIELDS if _usable(f,fix.get(f))}},
+                             **{'installation.'+f:fix[f]['source'] for f in (*FIXING_FIELDS,*OPTIONAL_FIXING_FIELDS) if _usable(f,fix.get(f))}},
                     holds=['FIXING_CONNECTION_DESIGN_PENDING','STRUCTURAL_REVIEW_PENDING','EDGE_AND_GROOVE_DESIGN_PENDING']))
         for p in panels:
             x,y,X,Y=p['bbox_mm']
@@ -96,45 +107,126 @@ def _dim(space,p1,p2,base,angle=0):
         dxfattribs={'layer':'GR-SECTION-DIM'}).render()
 
 
+def _fill(block,pts,layer,color=None,pattern=None,scale=1.0):
+    attribs={'layer':layer}
+    h=block.add_hatch(color=color if color is not None else 256,dxfattribs=attribs)
+    if pattern:h.set_pattern_fill(pattern,scale=scale,color=color if color is not None else 256)
+    h.paths.add_polyline_path(pts,is_closed=True)
+    return h
+
+
+def _label(block,target,text,anchor,height=7):
+    """Leader from the target point to a label anchor; text sits after the elbow."""
+    tx,ty=anchor
+    block.add_lwpolyline([target,(tx-12,ty),(tx,ty)],dxfattribs={'layer':'GR-SECTION-LEADER'})
+    block.add_circle(target,1.2,dxfattribs={'layer':'GR-SECTION-LEADER'})
+    block.add_text(text,height=height,dxfattribs={'layer':'GR-SECTION-LABEL','insert':(tx+3,ty-height/2)})
+
+
+TITLES={'JAMB_LEFT':'SECTION: TYPICAL {k} JAMB DETAIL (LEFT)','JAMB_RIGHT':'SECTION: TYPICAL {k} JAMB DETAIL (RIGHT)',
+        'HEAD':'SECTION: TYPICAL {k} HEAD DETAIL','SILL':'SECTION: TYPICAL WINDOW SILL DETAIL',
+        'THRESHOLD':'SECTION: TYPICAL DOOR THRESHOLD DETAIL','BASE':'SECTION: TYPICAL BASE DETAIL'}
+
+
+def section_title(d):
+    return TITLES[d['side']].format(k=d.get('opening_kind','OPENING'))
+
+
 def draw_section(block,d):
+    """Shop-drawing section in the style of the client reference (Preliminary Details p.8).
+    Every DIMENSION comes from verified project data (d['values']). Graphic extents (how much
+    wall and substrate is shown, label positions) are display only and never dimensioned.
+    Anchors/bolts are shown symbolically and labelled DESIGN PENDING."""
     v=d['values'];t=d['stone_thickness_mm'];depth=v['return_depth_mm'];j=v['joint_mm']
     span=max(180,v['channel_width_mm']*3) # graphic cropped extent, intentionally not dimensioned
     sill=d['side'] in ('SILL','THRESHOLD');sgn=-1 if sill else 1
-    _rect(block,0,0,t,sgn*span,'GR-SECTION-STONE')
+    sx=t+v['cavity_mm'];sub_w=200
+    # --- stone face + return (filled, like the reference's orange stone)
+    face=[(0,0),(t,0),(t,sgn*span),(0,sgn*span)]
+    block.add_lwpolyline(face,close=True,dxfattribs={'layer':'GR-SECTION-STONE'});_fill(block,face,'GR-SECTION-STONE',30)
     if sill:
         fall=v['sill_fall_mm']
-        block.add_lwpolyline([(0,0),(depth,fall),(depth,t+fall),(0,t)],close=True,dxfattribs={'layer':'GR-SECTION-STONE'})
+        ret=[(0,0),(depth,fall),(depth,t+fall),(0,t)]
         fy=t+fall*v['frame_offset_mm']/depth+j
         _dim(block,(0,t),(depth,t+fall),(0,t+fall+v['frame_width_mm']+45))
+        sub=[(sx,-15),(sx+sub_w,-15),(sx+sub_w,-span),(sx,-span)]
     else:
-        _rect(block,t,0,depth-t,t,'GR-SECTION-STONE');fy=-j-v['frame_width_mm']
+        ret=[(t,0),(depth,0),(depth,t),(t,t)];fy=-j-v['frame_width_mm']
         _dim(block,(0,0),(depth,0),(0,-j-v['frame_width_mm']-25))
+        sub=[(sx,t+15),(sx+sub_w,t+15),(sx+sub_w,span),(sx,span)]
+    block.add_lwpolyline(ret,close=True,dxfattribs={'layer':'GR-SECTION-STONE'});_fill(block,ret,'GR-SECTION-STONE',30)
+    # --- substrate (hatched, graphic extent) and waterproofing on its face
+    block.add_lwpolyline(sub,close=True,dxfattribs={'layer':'GR-SECTION-SUBSTRATE'})
+    _fill(block,sub,'GR-SECTION-SUBSTRATE',8,'ANSI31',4)
+    block.add_line((sx,sgn*40),(sx,sgn*(span+15)),dxfattribs={'layer':'GR-SECTION-SUBSTRATE'})
+    block.add_line((sx-1,sgn*40),(sx-1,sgn*(span+15)),dxfattribs={'layer':'GR-SECTION-WATERPROOF'})
+    # --- frame by others + sealant joint
     fx=v['frame_offset_mm']
-    _rect(block,fx,fy,v['frame_depth_mm'],v['frame_width_mm'],'GR-SECTION-FRAME')
+    frame=[(fx,fy),(fx+v['frame_depth_mm'],fy),(fx+v['frame_depth_mm'],fy+v['frame_width_mm']),(fx,fy+v['frame_width_mm'])]
+    block.add_lwpolyline(frame,close=True,dxfattribs={'layer':'GR-SECTION-FRAME'})
+    _fill(block,frame,'GR-SECTION-FRAME',3,'ANSI37',1.5)
     edge=t+v['sill_fall_mm']*fx/depth if sill else 0
     frame_edge=fy if sill else fy+v['frame_width_mm']
     _dim(block,(fx,edge),(fx,frame_edge),(-20,edge),90)
     block.add_line((fx,edge),(fx,frame_edge),dxfattribs={'layer':'GR-SECTION-SEALANT'})
-    # The adjacent frame profile is its specified bounding section, not a fabricated extrusion.
+    block.add_circle((fx+3,(edge+frame_edge)/2),max(1.5,abs(frame_edge-edge)/2.5),dxfattribs={'layer':'GR-SECTION-SEALANT'})
+    # --- U-channel (exact profile from data) + spring nut and bolt (symbolic, design pending)
     cx=t+v['channel_clearance_mm'];cy=sgn*span*.55
     cw=v['channel_width_mm'];cd=v['channel_depth_mm'];g=v['channel_gauge_mm']
     pts=[(cx,cy-cw/2),(cx+cd,cy-cw/2),(cx+cd,cy+cw/2),(cx,cy+cw/2),
          (cx,cy+cw/2-g),(cx+cd-g,cy+cw/2-g),(cx+cd-g,cy-cw/2+g),(cx,cy-cw/2+g)]
-    block.add_lwpolyline(pts,close=True,dxfattribs={'layer':'GR-SECTION-CHANNEL'})
-    sx=t+v['cavity_mm']
-    block.add_line((sx,sgn*40),(sx,sgn*(span+15)),dxfattribs={'layer':'GR-SECTION-SUBSTRATE'})
-    # Symbolic waterproofing line at the substrate; no invented coating thickness.
-    block.add_line((sx-1,sgn*40),(sx-1,sgn*(span+15)),dxfattribs={'layer':'GR-SECTION-WATERPROOF'})
+    block.add_lwpolyline(pts,close=True,dxfattribs={'layer':'GR-SECTION-CHANNEL'});_fill(block,pts,'GR-SECTION-CHANNEL',1)
+    nut=[(cx+g+1,cy-cw/4),(cx+g+1+cd/5,cy-cw/4),(cx+g+1+cd/5,cy+cw/4),(cx+g+1,cy+cw/4)]
+    block.add_lwpolyline(nut,close=True,dxfattribs={'layer':'GR-SECTION-FIXING'})
+    block.add_line((cx+g+1+cd/5,cy),(sx+60,cy),dxfattribs={'layer':'GR-SECTION-FIXING'})
+    # --- optional confirmed rockwool, between the channels, against the substrate
+    ins=v.get('insulation_mm')
+    if ins:
+        lo,hi=sorted((sub[0][1],sgn*span))
+        for a,b in ((lo,min(cy,cy)-cw/2-4),(cy+cw/2+4,hi)) if not sill else ((lo,cy-cw/2-4),(cy+cw/2+4,hi)):
+            if b-a>5:
+                band=[(sx-1-ins,a),(sx-1,a),(sx-1,b),(sx-1-ins,b)]
+                block.add_lwpolyline(band,close=True,dxfattribs={'layer':'GR-SECTION-INSULATION'})
+                _fill(block,band,'GR-SECTION-INSULATION',51)
+    # --- existing verified dimensions
     block.add_line((0,sgn*span),(t,sgn*span),dxfattribs={'layer':'GR-SECTION-BREAK'})
     _dim(block,(0,sgn*span),(t,sgn*span),(0,sgn*(span+20)))
     _dim(block,(t,sgn*(span+10)),(sx,sgn*(span+10)),(0,sgn*(span+40)))
     _dim(block,(cx,cy-cw/2),(cx+cd,cy-cw/2),(0,cy-cw/2-15))
+    # --- labels with leaders (text on the right of the substrate, top to bottom)
+    kind=d.get('opening_kind','OPENING')
+    specs=d.get('specs',{})
+    labels=[((sx+sub_w*.6,sgn*span*.8),'SUBSTRATE: '+str(d.get('substrate') or 'PER PROJECT')),
+            ((sx-1,sgn*span*.7),'WATERPROOFING: '+specs.get('waterproofing','RFI')),
+            ((cx+cd*.7,cy+cw/2),f"U-CHANNEL {cw:g} x {cd:g} x {g:g}"),
+            ((cx+g+3,cy),'SPRING NUT + BOLT - DESIGN PENDING'),
+            ((t/2,sgn*span*.85),f"STONE CLADDING {t:g} MM"),
+            ((fx+v['frame_depth_mm']/2,fy+v['frame_width_mm']/2),f"{kind} FRAME BY OTHERS"),
+            ((fx,(edge+frame_edge)/2),'SEALANT: '+specs.get('sealant','RFI'))]
+    if ins:labels.insert(2,((sx-1-ins/2,sgn*span*.9),f"ROCKWOOL {ins:g} MM"))
+    # Leaders must not cross: give the label slots, top to bottom, to the targets in the same
+    # order (highest target gets the top slot), spread over the drawing's own height.
+    ys=[p[1] for p,_ in labels]+[sgn*span,fy,fy+v['frame_width_mm']]
+    top,bottom=max(ys)+20,min(ys)-20
+    step=(top-bottom)/max(len(labels)-1,1)
+    lx=sx+sub_w+60
+    for n,(target,text) in enumerate(sorted(labels,key=lambda l:-l[0][1])):
+        _label(block,target,text,(lx,top-n*step))
+    # --- title bubble (reference: circle + 'SECTION: ...' + NTS)
+    from ezdxf import bbox
+    ext=bbox.extents(block);ty=ext.extmin.y-50
+    block.add_circle((ext.extmin.x+18,ty),16,dxfattribs={'layer':'GR-SECTION-TITLE'})
+    block.add_line((ext.extmin.x+2,ty),(ext.extmin.x+34,ty),dxfattribs={'layer':'GR-SECTION-TITLE'})
+    block.add_line((ext.extmin.x+18,ty-16),(ext.extmin.x+18,ty+16),dxfattribs={'layer':'GR-SECTION-TITLE'})
+    block.add_text(section_title(d),height=11,dxfattribs={'layer':'GR-SECTION-TITLE','insert':(ext.extmin.x+42,ty+2)})
+    block.add_text('NTS - DIMENSIONS FROM VERIFIED PROJECT DATA ONLY',height=6,dxfattribs={'layer':'GR-SECTION-TITLE','insert':(ext.extmin.x+42,ty-10)})
     block.add_text('SECTION EXTENT CROPPED',height=3,dxfattribs={'layer':'GR-SECTION-NOTE','insert':(0,sgn*(span+60))})
 
 
 def annotate_package(doc, package):
     from ezdxf import bbox
-    colors={'STONE':7,'FRAME':3,'CHANNEL':1,'SUBSTRATE':8,'WATERPROOF':4,'DIM':2,'BREAK':8,'NOTE':7,'RFI':6,'LINK':5,'SEALANT':6}
+    colors={'STONE':7,'FRAME':3,'CHANNEL':1,'SUBSTRATE':8,'WATERPROOF':4,'DIM':2,'BREAK':8,'NOTE':7,'RFI':6,'LINK':5,'SEALANT':6,
+            'LEADER':5,'LABEL':5,'TITLE':7,'FIXING':1,'INSULATION':51}
     for name,color in colors.items():
         layer='GR-SECTION-'+name
         if layer not in doc.layers:doc.layers.add(layer,color=color)
