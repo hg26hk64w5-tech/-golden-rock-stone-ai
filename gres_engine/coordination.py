@@ -68,13 +68,17 @@ def add_section_rfis(register, detail_package):
     records_by_opening = {(r['wall_id'], r['opening_id']): r for r in records}
     for record in records:
         record['section_rfis'] = []
+    register['corner_rfis'] = []
     for detail in detail_package['details']:
-        if detail['status'] == 'RFI_REQUIRED':
+        if detail['status'] == 'RFI_REQUIRED' and detail['side'] == 'WALL_CORNER':
+            register['corner_rfis'].append(dict(detail_id=detail['id'], wall_id=detail['wall_id'],
+                corner_id=detail['opening_id'], missing=list(detail['missing'])))
+        elif detail['status'] == 'RFI_REQUIRED':
             record = records_by_opening[detail['wall_id'], detail['opening_id']]
             record['section_rfis'].append(dict(
                 detail_id=detail['id'], side=detail['side'], missing=list(detail['missing']),
             ))
-    register['section_rfi_count'] = sum(len(r['section_rfis']) for r in records)
+    register['section_rfi_count'] = sum(len(r['section_rfis']) for r in records) + len(register['corner_rfis'])
 
 
 def annotate(doc, register):
