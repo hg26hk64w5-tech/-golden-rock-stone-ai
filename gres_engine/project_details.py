@@ -115,7 +115,11 @@ def _fill(block,pts,layer,color=None,pattern=None,scale=1.0):
     return h
 
 
-def _label(block,target,text,anchor,height=7):
+LABEL_H=12   # block units; plots >= 1.8 mm at the DT sheet scale (see SheetLegibility)
+TITLE_H=18
+
+
+def _label(block,target,text,anchor,height=LABEL_H):
     """Leader from the target point to a label anchor; text sits after the elbow."""
     tx,ty=anchor
     block.add_lwpolyline([target,(tx-12,ty),(tx,ty)],dxfattribs={'layer':'GR-SECTION-LEADER'})
@@ -218,9 +222,12 @@ def draw_section(block,d):
     block.add_circle((ext.extmin.x+18,ty),16,dxfattribs={'layer':'GR-SECTION-TITLE'})
     block.add_line((ext.extmin.x+2,ty),(ext.extmin.x+34,ty),dxfattribs={'layer':'GR-SECTION-TITLE'})
     block.add_line((ext.extmin.x+18,ty-16),(ext.extmin.x+18,ty+16),dxfattribs={'layer':'GR-SECTION-TITLE'})
-    block.add_text(section_title(d),height=11,dxfattribs={'layer':'GR-SECTION-TITLE','insert':(ext.extmin.x+42,ty+2)})
-    block.add_text('NTS - DIMENSIONS FROM VERIFIED PROJECT DATA ONLY',height=6,dxfattribs={'layer':'GR-SECTION-TITLE','insert':(ext.extmin.x+42,ty-10)})
+    block.add_text(section_title(d),height=TITLE_H,dxfattribs={'layer':'GR-SECTION-TITLE','insert':(ext.extmin.x+42,ty+2)})
+    block.add_text('NTS - DIMENSIONS FROM VERIFIED PROJECT DATA ONLY',height=LABEL_H*.8,dxfattribs={'layer':'GR-SECTION-TITLE','insert':(ext.extmin.x+42,ty-14)})
     block.add_text('SECTION EXTENT CROPPED',height=3,dxfattribs={'layer':'GR-SECTION-NOTE','insert':(0,sgn*(span+60))})
+
+
+PER_SHEET=2
 
 
 def annotate_package(doc, package):
@@ -232,31 +239,33 @@ def annotate_package(doc, package):
         if layer not in doc.layers:doc.layers.add(layer,color=color)
     m=doc.modelspace();sheet=None
     for i,d in enumerate(package['details']):
-        if i%4==0:
-            sheet=doc.layouts.new(f'DT-{i//4+1:03d}');sheet.page_setup(size=(420,297),margins=(10,10,10,10))
-            sheet.add_text('U-CHANNEL INTERFACES / COORDINATION DRAFT',height=4,dxfattribs={'insert':(10,275),'layer':'GR-SECTION-NOTE'})
-            sheet.add_text('HDG STEEL / NO SECONDARY FRAME / NOT FOR CONSTRUCTION',height=2.5,dxfattribs={'insert':(10,265),'layer':'GR-SECTION-RFI'})
-            sheet.add_text('Black: stone | Red: U-channel | Green: frame envelope | Cyan: waterproofing | Magenta: sealant/RFI',height=2,dxfattribs={'insert':(10,259)})
-        d['sheet']=sheet.name;d['view']=i%4+1
-        x=10+(i%2)*200;y=140-(i%4//2)*120
-        _rect(sheet,x,y,190,115,'GR-SECTION-NOTE')
+        if i%PER_SHEET==0:
+            sheet=doc.layouts.new(f'DT-{i//PER_SHEET+1:03d}');sheet.page_setup(size=(420,297),margins=(10,10,10,10))
+            sheet.add_text('U-CHANNEL INTERFACES / COORDINATION DRAFT',height=4,dxfattribs={'insert':(10,282),'layer':'GR-SECTION-NOTE'})
+            sheet.add_text('HDG STEEL / NO SECONDARY FRAME / NOT FOR CONSTRUCTION',height=2.5,dxfattribs={'insert':(10,276),'layer':'GR-SECTION-RFI'})
+            sheet.add_text('Black: stone | Red: U-channel | Green: frame envelope | Cyan: waterproofing | Magenta: sealant/RFI',height=2,dxfattribs={'insert':(10,271)})
+        d['sheet']=sheet.name;d['view']=i%PER_SHEET+1
+        # one detail per full-width band, so labels stay readable when plotted
+        x=10;y=140-(i%PER_SHEET)*128;W=400;H=126
+        _rect(sheet,x,y,W,H,'GR-SECTION-NOTE')
         title=f"{d['view']} | {d['side']} | {d['opening_id']}"
-        sheet.add_mtext(title,dxfattribs={'insert':(x+4,y+111),'width':182,'char_height':2.7})
-        sheet.add_text(d['id'],height=2,dxfattribs={'insert':(x+4,y+98)})
+        sheet.add_mtext(title,dxfattribs={'insert':(x+4,y+H-4),'width':290,'char_height':3})
+        sheet.add_text(d['id'],height=2,dxfattribs={'insert':(x+4,y+H-11)})
         if d['missing']:
-            sheet.add_mtext('RFI - GEOMETRY WITHHELD\\P'+', '.join(d['missing']),dxfattribs={'insert':(x+5,y+87),'width':178,'char_height':2.5,'layer':'GR-SECTION-RFI'})
+            sheet.add_mtext('RFI - GEOMETRY WITHHELD\\P'+', '.join(d['missing']),dxfattribs={'insert':(x+5,y+H-22),'width':380,'char_height':2.5,'layer':'GR-SECTION-RFI'})
         else:
             block=doc.blocks.new(d['id']);draw_section(block,d)
-            bounds=bbox.extents(block);width=bounds.size.x;height=bounds.size.y;scale=min(80/width,66/height)
-            sheet.add_blockref(block.name,(x+8-bounds.extmin.x*scale,y+27-bounds.extmin.y*scale),dxfattribs={'xscale':scale,'yscale':scale})
-            m.add_blockref(block.name,((i%4)*1000,-4000-(i//4)*1000))
+            bounds=bbox.extents(block);width=bounds.size.x;height=bounds.size.y;scale=min(300/width,98/height)
+            sheet.add_blockref(block.name,(x+4-bounds.extmin.x*scale,y+13-bounds.extmin.y*scale),dxfattribs={'xscale':scale,'yscale':scale})
+            m.add_blockref(block.name,((i%4)*1500,-4000-(i//4)*1500))
             v=d['values']
             summary=[f"Stone: {d['stone_thickness_mm']:g} mm",f"Joint: {v['joint_mm']:g} mm",f"Return: {v['return_depth_mm']:g} mm",f"Frame offset: {v['frame_offset_mm']:g} mm",f"Frame: {v['frame_depth_mm']:g} x {v['frame_width_mm']:g}",f"Cavity: {v['cavity_mm']:g} mm",f"U: {v['channel_width_mm']:g} x {v['channel_depth_mm']:g} x {v['channel_gauge_mm']:g}"]
             if 'sill_fall_mm' in v:summary.append(f"Fall: {v['sill_fall_mm']:g} mm outward")
             if 'threshold_level_mm' in v:summary.append(f"Threshold level: {v['threshold_level_mm']:g} mm")
-            for n,line in enumerate(summary):sheet.add_text(line,height=2.3,dxfattribs={'insert':(x+96,y+88-n*7)})
-            sheet.add_text('DISPLAY NTS / BLOCK 1:1 mm',height=2,dxfattribs={'insert':(x+4,y+17)})
-        sheet.add_text('Fixing connections / edge machining: design pending',height=2,dxfattribs={'insert':(x+4,y+9),'layer':'GR-SECTION-RFI'})
+            if v.get('insulation_mm'):summary.append(f"Rockwool: {v['insulation_mm']:g} mm")
+            for n,line in enumerate(summary):sheet.add_text(line,height=2.5,dxfattribs={'insert':(x+312,y+H-20-n*7)})
+            sheet.add_text('DISPLAY NTS / BLOCK 1:1 mm',height=2,dxfattribs={'insert':(x+312,y+11)})
+        sheet.add_text('Fixing connections / edge machining: design pending',height=2,dxfattribs={'insert':(x+312,y+5),'layer':'GR-SECTION-RFI'})
         px,py=d['point_mm'];side=d['side'];dx=-150 if side=='JAMB_LEFT' else 150
         dy=100 if side=='HEAD' else (-140 if side in ('SILL','THRESHOLD','BASE') else 80)
         layer='GR-SECTION-RFI' if d['missing'] else 'GR-SECTION-LINK'

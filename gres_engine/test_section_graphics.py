@@ -93,3 +93,45 @@ class SectionGraphics(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class SheetLegibility(unittest.TestCase):
+    """Seen in the user's real AutoCAD 2022: on DT-001 the detail labels plotted at ~0.5 mm,
+    unreadable. On an A3 sheet at 1:1 every label must plot >= 1.8 mm, the title >= 2.5 mm."""
+    @classmethod
+    def setUpClass(cls):
+        cls.r, cls.doc = _generate(detailed_fixture())
+
+    def printed_heights(self):
+        out = []
+        for lay in self.doc.layouts:
+            if not lay.name.startswith('DT-'):
+                continue
+            for ref in lay.query('INSERT'):
+                s = ref.dxf.xscale
+                for e in self.doc.blocks[ref.dxf.name].query('TEXT'):
+                    out.append((e.dxf.layer, e.dxf.height * s, e.dxf.text))
+        return out
+
+    def test_labels_readable_when_plotted(self):
+        h = self.printed_heights()
+        self.assertTrue(h)
+        for layer, size, text in h:
+            if layer == 'GR-SECTION-LABEL':
+                self.assertGreaterEqual(size, 1.8, text)
+
+    def test_title_readable_when_plotted(self):
+        titles = [size for layer, size, text in self.printed_heights()
+                  if layer == 'GR-SECTION-TITLE' and text.startswith('SECTION:')]
+        self.assertTrue(titles)
+        self.assertGreaterEqual(min(titles), 2.5)
+
+    def test_each_detail_inside_its_frame(self):
+        from ezdxf import bbox
+        for lay in self.doc.layouts:
+            if not lay.name.startswith('DT-'):
+                continue
+            for ref in lay.query('INSERT'):
+                ext = bbox.extents([ref])
+                self.assertGreaterEqual(ext.extmin.x, 10); self.assertLessEqual(ext.extmax.x, 410)
+                self.assertGreaterEqual(ext.extmin.y, 10); self.assertLessEqual(ext.extmax.y, 287)
