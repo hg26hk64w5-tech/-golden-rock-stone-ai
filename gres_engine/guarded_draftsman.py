@@ -83,7 +83,7 @@ def generate(raw, approval_lookup, output_dir, language='en'):
     pkg['project_identity']['project_name']='DRAFT / '+project.name
     from coordination import add_section_rfis, build_register, annotate
     coordination=build_register(raw)
-    from project_details import compile_package, annotate_package
+    from project_details import compile_package, annotate_package, annotate_numbering
     detail_package=compile_package(raw, pkg)
     add_section_rfis(coordination, detail_package)
     target=Path(output_dir)/f'{project.id}_{project.revision}_DRAFT.dxf'
@@ -97,6 +97,7 @@ def generate(raw, approval_lookup, output_dir, language='en'):
         doc=ezdxf.readfile(candidate)
         annotate(doc, coordination)
         annotate_package(doc, detail_package)
+        annotate_numbering(doc, detail_package)
         doc.saveas(candidate)
         doc=ezdxf.readfile(candidate);audit=doc.audit()
         if audit.errors or audit.fixes:

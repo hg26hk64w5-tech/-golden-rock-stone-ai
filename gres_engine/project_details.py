@@ -90,13 +90,62 @@ def compile_package(raw, pkg):
                 detail_ids=[d['id'] for d in details if p['id'] in d['panel_ids'] and d['wall_id']==wall['id']],
                 status='DRAFT_NOT_FOR_CUTTING'))
         cursor+=wall['width']+2000
-    return dict(details=details,panels=rows,panel_count=len(rows),
+    side_of={d['id']:d['side'] for d in details}
+    for r in rows:r['edge_work']=sorted({side_of[i] for i in r['detail_ids']})
+    stone_types=_stone_types(rows)
+    return dict(details=details,panels=rows,panel_count=len(rows),stone_types=stone_types,
         face_area_m2=sum(r['area_m2'] for r in rows),
         ready_detail_count=sum(d['status']=='COORDINATION_DRAFT' for d in details),
         material_policy='HOT_DIP_GALVANIZED_STEEL; NO SECONDARY FRAME',
         schedule_scope='Facade face panels only; returns, copings, grooves and fabrication waste excluded.',
         allowance_note='Legacy kerf_mm is a panel joint inset, not saw-blade compensation. Separate horizontal/vertical joints pending.',
         fabrication_ready=False)
+
+
+def _stone_types(rows):
+    """Numbering: one mark per distinct (material, thickness, size, edge work); most frequent
+    first. Sizes rounded to 0.1 mm so float noise never splits a type."""
+    groups={}
+    for r in rows:
+        key=(r['material'],r['thickness_mm'],round(r['width_mm'],1),round(r['height_mm'],1),tuple(r['edge_work']))
+        groups.setdefault(key,[]).append(r)
+    order=sorted(groups.items(),key=lambda kv:(-len(kv[1]),kv[0][0],-kv[0][2]*kv[0][3],kv[0][2],kv[0][3],kv[0][4]))
+    digits=max(2,len(str(len(order))))
+    types=[]
+    for i,(key,members) in enumerate(order,1):
+        mark=f"ST-{i:0{digits}d}"
+        for r in members:r['mark']=mark
+        types.append(dict(mark=mark,material=key[0],thickness_mm=key[1],width_mm=key[2],height_mm=key[3],
+            edge_work=list(key[4]),quantity=len(members),area_m2=sum(r['area_m2'] for r in members),
+            panel_ids=[r['panel_id'] for r in members],status='DRAFT_NOT_FOR_ORDERING'))
+    return types
+
+
+def annotate_numbering(doc,package):
+    """Stone mark under every panel id on the elevations + paginated stone schedule (SN-xx)."""
+    if 'GR-PANEL-MARK' not in doc.layers:doc.layers.add('GR-PANEL-MARK',color=3)
+    m=doc.modelspace();mark={r['panel_id']:r['mark'] for r in package['panels']}
+    for t in list(m.query('TEXT[layer=="GR-PANEL-ID"]')):
+        if t.dxf.text in mark:
+            p=t.dxf.insert;h=t.dxf.height
+            m.add_text(mark[t.dxf.text],height=h*.9,dxfattribs={'layer':'GR-PANEL-MARK','insert':(p.x,p.y-h*1.6)})
+    rows=package['stone_types'];per=22
+    cols=[('MARK',0),('MATERIAL',28),('T mm',58),('W x H mm',78),('EDGE WORK',125),('QTY',255),('AREA m2',275),('STATUS',305)]
+    for page,start in enumerate(range(0,max(len(rows),1),per),1):
+        lay=doc.layouts.new(f'SN-{page:02d}');lay.page_setup(size=(420,297),margins=(10,10,10,10))
+        lay.add_text('STONE NUMBERING SCHEDULE',height=5,dxfattribs={'insert':(0,268),'layer':'GR-SECTION-NOTE'})
+        lay.add_text('NOT FOR ORDERING - SITE SURVEY AND APPROVAL PENDING',height=3,dxfattribs={'insert':(0,260),'layer':'GR-SECTION-RFI'})
+        lay.add_text('One mark per distinct material, thickness, size and edge work. Marks shown under each panel ID on the elevations.',height=2.2,dxfattribs={'insert':(0,254)})
+        y=244
+        for name,x in cols:lay.add_text(name,height=2.6,dxfattribs={'insert':(x+1,y)})
+        lay.add_line((0,y-2),(400,y-2));y-=9
+        for r in rows[start:start+per]:
+            vals=[r['mark'],r['material'],f"{r['thickness_mm']:g}",f"{r['width_mm']:g} x {r['height_mm']:g}",
+                  ', '.join(r['edge_work']) or 'FACE ONLY',str(r['quantity']),f"{r['area_m2']:.2f}",'DRAFT']
+            for (name,x),val in zip(cols,vals):lay.add_text(val,height=2.4,dxfattribs={'insert':(x+1,y)})
+            lay.add_line((0,y-2.5),(400,y-2.5),dxfattribs={'color':8});y-=9
+        if start+per>=len(rows):
+            lay.add_text(f"TOTAL: {sum(r['quantity'] for r in rows)} panels, {sum(r['area_m2'] for r in rows):.2f} m2 face area (no waste, returns or copings)",height=2.6,dxfattribs={'insert':(0,y-4)})
 
 
 def _fixing_values(fix):
