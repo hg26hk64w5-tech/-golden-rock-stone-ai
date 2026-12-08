@@ -83,3 +83,19 @@ Extract Golden-Rock-v1.4-GitHub.zip. Upload the contents directly into the repos
 The coordinate reference is the structural wall face. For U-Channel, the 110 mm dimension terminates at the **outer channel face**. The waterproofing build-up (2 coats × 2 mm) and optional 50 mm Rock Wool are contained within this distance and are not added again. U/Z/Omega screw projection is 40 mm from the outer support face; L-Bracket projection is 50 mm. Stone penetration is 8 mm for 20 mm stone and 14 mm for 30 mm stone; 25 mm remains `RFI_REQUIRED`. Therefore the rear-fixing U example is stone back = 110 + 40 − 8 = 142 mm and finished face = 162 mm for 20 mm stone (30 mm: 136 / 166 mm). Top-pin horizontal stone-back coordinates must be entered separately because vertical penetration cannot be subtracted from a horizontal projection.
 
 Opening closures are sized from the verified architectural return (for example 70 mm) plus the measured distance to the finished stone face. The program does not invent a return or frame depth: missing jamb, head, sill/threshold and corner-return dimensions remain `RFI_REQUIRED`. Corner returns use the same finished-face offset so adjacent stones close consistently.
+
+## v1.7.0 — Login, roles and AutoCAD access keys (8 Dec 2026)
+
+Every page and API now needs a signed-in user (except `/health`). Roles: **engineer**
+(workspace, GRES generation), **reviewer** (also approves/revokes GRES shop drawings — the
+approval records the signed-in reviewer), **admin** (also manages users at `/admin/users`).
+Each user can create a personal **AutoCAD access key** on `/account`; the GoldenRockBridge
+add-in v1.12 uses it (`GRLOGIN`). The last calculated plan and the uploaded-drawings register
+are now kept per user. Design and acceptance tests: `AUTH_SPEC.md`, `test_auth.py`,
+`test_bridge_access.py`.
+
+**Before deploying, set on Railway:** `GR_SECRET_KEY` (long random string), `GR_ADMIN_EMAIL`,
+`GR_ADMIN_PASSWORD` (12+ characters), optionally `GR_ADMIN_NAME`. The first admin is created
+on startup only while there are no users. Mount a Railway Volume at `/app/data` so users and
+approvals survive redeploys. `GRES_APPROVAL_KEY` is no longer used. AutoCAD add-in v1.11 and
+older cannot reach a 1.7.0 server (no key support) — install v1.12 first.
