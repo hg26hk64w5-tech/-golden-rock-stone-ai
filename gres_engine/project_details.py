@@ -82,6 +82,9 @@ def compile_package(raw, pkg):
                     holds=['FIXING_CONNECTION_DESIGN_PENDING','STRUCTURAL_REVIEW_PENDING','EDGE_AND_GROOVE_DESIGN_PENDING']))
         details+=_corner_details(raw,wall,panels,fix,cursor)
         details+=_base_details(raw,wall,panels,fix,cursor)
+        for d in details:  # position on the wall's own elevation, for the callout bubbles on SD sheets
+            if d['wall_id']==wall['id'] and 'wall_point_mm' not in d:
+                d['elevation']=wall['elevation'];d['wall_point_mm']=(d['point_mm'][0]-cursor,d['point_mm'][1])
         for p in panels:
             x,y,X,Y=p['bbox_mm']
             rows.append(dict(panel_id=p['id'],wall_id=wall['id'],material=wall['material_code'],
@@ -298,7 +301,7 @@ def _dim(space,p1,p2,base,angle=0):
     d=load()['dimensioning']
     space.add_linear_dim(base=base,p1=p1,p2=p2,angle=angle,
         override={'dimtxt':_h('dimension'),'dimasz':d['terminator_size_mm']*_N,'dimexo':d['extension_gap_mm']*_N,
-                  'dimexe':d['extension_beyond_mm']*_N,'dimdec':2,'dimzin':8,'dimtad':1},
+                  'dimexe':d['extension_beyond_mm']*_N,'dimdec':2,'dimzin':8,'dimtad':1,'dimblk':d['terminator']},
         dxfattribs={'layer':'GR-SECTION-DIM'}).render()
 
 
@@ -612,6 +615,36 @@ def _plot_extents(block):
     return ext
 
 
+CALLOUT_R=7  # callout bubble radius on paper (mm)
+CALLOUT_OFFSET={'JAMB_LEFT':(14,0),'JAMB_RIGHT':(-14,0),'HEAD':(0,-14),'SILL':(0,14),'THRESHOLD':(0,14),'BASE':(0,14)}
+
+
+def _callouts_on_elevations(doc,package):
+    """Detail reference bubbles on the SD elevations (ISO 7519 convention): circle split in two,
+    detail number above, detail sheet below, leader to where the detail applies. Opening details
+    sit inside the (empty) opening; corner and base bubbles outside the facade. A detail still
+    waiting for data gets an RFI bubble at the same place, so the gap is visible on the elevation."""
+    from ezdxf.enums import TextEntityAlignment
+    views=package.get('view_transforms') or {}
+    for d in package['details']:
+        v=views.get(d.get('elevation'))
+        if not v or 'wall_point_mm' not in d or v['sheet'] not in doc.layouts:continue
+        lay=doc.layouts.get(v['sheet']);wx,wy=d['wall_point_mm']
+        px,py=v['ox']+wx*v['sc'],v['oy']+wy*v['sc']
+        if d['side']=='WALL_CORNER':dx,dy=(-18 if d.get('corner_position')=='LEFT' else 18),25
+        elif d['side']=='WALL_BASE':dx,dy=30,-24
+        else:dx,dy=CALLOUT_OFFSET.get(d['side'],(14,0))
+        cx,cy=px+dx,py+dy;r=CALLOUT_R
+        layer='GR-RFI' if d['missing'] else 'GR-CALLOUT'
+        lay.add_circle((cx,cy),r,dxfattribs={'layer':layer})
+        lay.add_line((cx-r,cy),(cx+r,cy),dxfattribs={'layer':layer})
+        L=(dx*dx+dy*dy)**.5
+        if L>r:lay.add_line((px,py),(cx-dx/L*r,cy-dy/L*r),dxfattribs={'layer':'GR-LEADER'})
+        top,bottom=('?','RFI') if d['missing'] else (str(d['view']),d['sheet'])
+        t=lay.add_text(top,height=2.5,dxfattribs={'layer':layer});t.set_placement((cx,cy+1.2),align=TextEntityAlignment.BOTTOM_CENTER)
+        t=lay.add_text(bottom,height=1.8,dxfattribs={'layer':layer});t.set_placement((cx,cy-1.2),align=TextEntityAlignment.TOP_CENTER)
+
+
 CELL_W,CELL_H=290,98  # drawing area of one detail band on the A3 DT sheet (mm)
 
 
@@ -689,6 +722,7 @@ def annotate_package(doc, package):
         layer='GR-SECTION-RFI' if d['missing'] else 'GR-SECTION-LINK'
         m.add_line((px,py),(px+dx,py+dy),dxfattribs={'layer':layer})
         m.add_text(f"{d['sheet']}/{d['view']}",height=25,dxfattribs={'insert':(px+dx,py+dy),'layer':layer})
+    _callouts_on_elevations(doc,package)
     # Referenced face panel list shares the exact panel IDs and dimensions drawn by the engine.
     for start in range(0,len(package['panels']),25):
         lay=doc.layouts.new(f'CL-{start//25+1:03d}');lay.page_setup(size=(420,297),margins=(10,10,10,10))

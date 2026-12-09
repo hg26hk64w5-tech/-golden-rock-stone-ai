@@ -191,6 +191,45 @@ class GeneratedDrawing(unittest.TestCase):
             self.assertTrue(any(min(x for x, *_ in r.get_points()) < p.x < max(x for x, *_ in r.get_points()) and
                                 min(y for _, y, *_ in r.get_points()) < p.y < max(y for _, y, *_ in r.get_points()) for r in rects))
 
+    def test_detail_callouts_on_elevations(self):
+        """Every detail is marked on its elevation: bubble with view number over sheet number."""
+        pkg = self.r['detail_package']
+        for elev, sheet in (('A', 'SD-02'), ('B', 'SD-02'), ('C', 'SD-03'), ('D', 'SD-03')):
+            lay = self.doc.layouts.get(sheet)
+            texts = [t.dxf.text for t in lay.query('TEXT') if t.dxf.layer in ('GR-CALLOUT', 'GR-RFI')]
+            for d in pkg['details']:
+                if d.get('elevation') != elev:
+                    continue
+                if d['missing']:
+                    self.assertIn('RFI', texts)
+                else:
+                    self.assertIn(d['sheet'], texts)
+                    self.assertIn(str(d['view']), texts)
+        n_bubbles = sum(len(self.doc.layouts.get(x).query('CIRCLE')) for x in ('SD-02', 'SD-03'))
+        self.assertEqual(n_bubbles, len(pkg['details']))
+
+    def test_rfi_detail_gets_rfi_bubble(self):
+        raw = corner_fixture(insulation=50)
+        raw['walls'][0]['openings'][0]['termination'].pop('joint_mm')
+        r, doc = build(raw)
+        texts = [t.dxf.text for t in doc.layouts.get('SD-02').query('TEXT[layer=="GR-RFI"]')]
+        self.assertGreaterEqual(texts.count('RFI'), 1)
+        self.assertTrue(r['drafting_audit']['passed'], r['drafting_audit']['findings'])
+
+    def test_one_terminator_style(self):
+        for b in self.doc.blocks:
+            for dim in b.query('DIMENSION'):
+                names = {i.dxf.name for i in self.doc.blocks[dim.dxf.geometry].query('INSERT')}
+                self.assertEqual(names, {'_ARCHTICK'})
+
+    def test_overlap_check_catches_text_on_text(self):
+        doc = ezdxf.readfile(self.r['dxf'])
+        lay = doc.layouts.get('SD-02')
+        p = next(iter(lay.query('TEXT[layer=="GR-PANEL-ID"]'))).dxf.insert
+        lay.add_text('OVERLAPPING NOTE', height=2.5, dxfattribs={'insert': p})
+        f = ds.audit(doc, self.r['detail_package'])['findings']
+        self.assertTrue(any('overlaps "OVERLAPPING NOTE"' in x or '"OVERLAPPING NOTE" overlaps' in x for x in f), f)
+
     def test_snap_text_height(self):
         self.assertEqual([ds.snap_text_height(h) for h in (1.15, 2.2, 2.7, 3.1, 4.5)], [1.8, 2.5, 2.5, 3.5, 5.0])
 

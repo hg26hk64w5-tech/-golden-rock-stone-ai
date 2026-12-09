@@ -91,6 +91,7 @@ def generate(raw, approval_lookup, output_dir, language='en'):
     coordination=build_register(raw)
     from project_details import compile_package, annotate_package, annotate_numbering
     detail_package=compile_package(raw, pkg)
+    detail_package['view_transforms']=pkg.get('view_transforms',{})
     detail_package['sheet_info']=dict(owner='GOLDEN ROCK MARBLE',project=project.name,drawing_ref=project.drawing_prefix,
                                       revision=project.revision,**issue)
     add_section_rfis(coordination, detail_package)
@@ -102,6 +103,7 @@ def generate(raw, approval_lookup, output_dir, language='en'):
     with tempfile.TemporaryDirectory(dir=target.parent) as stage:
         candidate=Path(stage)/'candidate.dxf'
         export_architectural_dxf(pkg,str(candidate))
+        detail_package['view_transforms']=pkg.get('view_transforms',{})
         doc=ezdxf.readfile(candidate)
         annotate(doc, coordination, detail_package['sheet_info'])
         annotate_package(doc, detail_package)

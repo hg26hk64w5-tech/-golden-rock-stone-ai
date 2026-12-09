@@ -248,6 +248,46 @@ def _in_series(value: float, series: Iterable[float], tol: float = 0.02) -> bool
     return any(abs(value - x) <= tol for x in series)
 
 
+def _text_box(t, k: float = 1.0, origin=(0.0, 0.0)):
+    """Paper box of a TEXT, budgeting AutoCAD's txt font at ~1.05 x height per character."""
+    h = t.dxf.height * k
+    w = len(t.dxf.text) * h * 1.05
+    p = t.dxf.align_point if t.dxf.halign or t.dxf.valign else t.dxf.insert
+    x, y = p.x * k + origin[0], p.y * k + origin[1]
+    if t.dxf.halign in (1, 4):
+        x -= w / 2
+    elif t.dxf.halign == 2:
+        x -= w
+    if t.dxf.valign == 3:
+        y -= h
+    elif t.dxf.valign == 2:
+        y -= h / 2
+    if round(t.dxf.rotation) % 360 == 90:
+        return (x - h, y, x, y + w)
+    return (x, y, x + w, y + h)
+
+
+def _overlaps(doc, margin: float = 0.2) -> List[str]:
+    """Texts that print on top of each other, on every sheet (block texts at their insert scale)."""
+    out = []
+    for layout in doc.layouts:
+        if layout.name == 'Model':
+            continue
+        items = [(t.dxf.text, _text_box(t)) for t in layout.query('TEXT')]
+        for ins in layout.query('INSERT'):
+            if ins.dxf.name in doc.blocks and not ins.dxf.name.startswith('*'):
+                k, o = ins.dxf.xscale, (ins.dxf.insert.x, ins.dxf.insert.y)
+                items += [(t.dxf.text, _text_box(t, k, o)) for t in doc.blocks[ins.dxf.name].query('TEXT')]
+        items.sort(key=lambda it: it[1][0])
+        for n, (ta, a) in enumerate(items):
+            for tb, b in items[n + 1:]:
+                if b[0] >= a[2] - margin:
+                    break
+                if a[1] + margin < b[3] and b[1] + margin < a[3]:
+                    out.append(f'{layout.name}: "{ta[:30]}" overlaps "{tb[:30]}"')
+    return out
+
+
 def audit(doc, package: dict, s: Optional[dict] = None) -> Dict[str, object]:
     """Check the detail sheets (DT-*) and detail blocks against the drafting rules.
     Legacy sheets from older generators are reported separately and do not fail the audit."""
@@ -334,6 +374,15 @@ def audit(doc, package: dict, s: Optional[dict] = None) -> Dict[str, object]:
                         findings.append(f'{layout.name}: dimension "{mt.text}" plots {h:.2f} mm < {minimum} mm')
                     if re.search(r'\.0+$', mt.text):
                         findings.append(f'{layout.name}: dimension "{mt.text}" shows trailing zeros')
+    findings += _overlaps(doc)
+    term = s['dimensioning']['terminator'].upper()
+    for space in _all_spaces(doc):
+        for dim in space.query('DIMENSION'):
+            geo = doc.blocks.get(dim.dxf.geometry) if dim.dxf.hasattr('geometry') else None
+            arrows = {i.dxf.name.upper().lstrip('_') for i in geo.query('INSERT')} if geo is not None else set()
+            if arrows and arrows != {term}:
+                findings.append(f'dimension terminators {sorted(arrows)} on {dim.dxf.layer}; one style ({term}) in the whole drawing')
+                break
     for space in _all_spaces(doc):
         for h in space.query('HATCH'):
             if h.dxf.solid_fill == 0 and h.dxf.get('lineweight', -1) != _lw(s['hatching']['line_width_mm']):

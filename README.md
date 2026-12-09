@@ -12,6 +12,8 @@ every `generate()`:
 - details drawn at a standard scale (1:5, 1:10 ...) chosen to fit, with annotation sized for that scale: labels 2.5 mm, titles 3.5 mm, notes 1.8 mm, dimensions 2.5 mm on paper; the scale is written under the detail and beside it.
 - `audit()` checks every sheet (DT, SD, CL, SN, RFI): lettering sizes, line widths, standard detail scales, title block, content inside the paper. A failure stops publication (`drafting_audit`).
 - elevation sheets are A1 (they were drawn at A1 on an A3 page setup, so text printed at half size); elevations and the setting-out plan are at standard scales with the scale in the view title; panel IDs 1.8 mm where they fit (else see SN sheets); opening labels inside the opening.
+- detail callout bubbles on the SD elevations (view number over DT sheet number, leader to where the detail applies); a detail still waiting for data gets an RFI bubble in the same place.
+- one dimension terminator style in the whole drawing (architectural tick); the audit checks it, and checks that no two texts print on top of each other on any sheet.
 - every sheet has an ISO 7200 title block (owner, project, title, drawing number, revision, date, status, scale, drawn / checked / approved, type); checked and approved stay '-' until a person signs.
 - helpers: `choose_scale`, `text_height`, `format_level`, `grid_labels`, `drawing_number`, `general_notes`.
 

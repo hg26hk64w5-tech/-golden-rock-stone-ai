@@ -136,6 +136,8 @@ def _elevation_arch(sp,pkg,model,box,title):
     from drafting_standards import scale_label, format_level
     f=model['facade']; pan=model['panelization']; poly=f['outline']; x,y,w,h=box; n,sc,ox,oy=_standard_fit(poly,x+28,y+18,w-42,h-42)
     _rect(sp,x,y,x+w,y+h,'GR-VIEW'); _txt(sp,f'{title} - {scale_label(n)}',(x+4,y+h-8),3.5,'GR-TITLE'); _poly(sp,poly,sc,ox,oy,'GR-STONE')
+    # where this elevation sits on its sheet, so detail callouts can be placed on it later
+    pkg.setdefault('view_transforms',{})[f['id']]=dict(sheet=sp.name,scale_n=n,sc=sc,ox=ox,oy=oy)
     # architectural features first
     for ft in f.get('features',[]):
         b=ft.get('bbox'); typ=ft.get('type','FEATURE')
