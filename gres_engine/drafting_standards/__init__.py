@@ -144,15 +144,27 @@ def snap_text_height(h: float, s: Optional[dict] = None) -> float:
 
 
 def title_block_fields(info: dict, sheet_no: str, title: str, scale: str, s: Optional[dict] = None) -> List[tuple]:
-    """ISO 7200 data fields for one sheet. Unknown values are shown as '-', never invented."""
+    """ISO 7200 data fields (plus client, location, project no.) for one sheet. sheet_no is the
+    layout name; the printed sheet number comes from info['sheet_numbers'] (e.g. 1-6).
+    Unknown values are shown as '-', never invented."""
     s = s or load()
     v = lambda k: (str(info.get(k)).strip() or '-') if info.get(k) not in (None, '') else '-'
-    ref = info.get('drawing_ref')
-    return [('LEGAL_OWNER', v('owner')), ('PROJECT', v('project')), ('TITLE', title or '-'),
-            ('DRAWING_NUMBER', f'{ref}-{sheet_no}' if ref else sheet_no), ('REVISION', v('revision')),
-            ('DATE_OF_ISSUE', v('date')), ('STATUS', v('status')), ('SCALE', scale or '-'), ('SHEET', sheet_no),
+    number = (info.get('sheet_numbers') or {}).get(sheet_no, sheet_no)
+    pno, ref = info.get('project_no'), info.get('drawing_ref')
+    dwg = f'{pno} / {number}' if pno else (f'{ref}-{sheet_no}' if ref else sheet_no)
+    return [('LEGAL_OWNER', v('owner')), ('PROJECT', v('project')), ('LOCATION', v('location')), ('CLIENT', v('client')),
+            ('PROJECT_NO', v('project_no')), ('TITLE', title or '-'), ('DRAWING_NUMBER', dwg), ('SHEET', number),
+            ('REVISION', v('revision')), ('DATE_OF_ISSUE', v('date')), ('STATUS', v('status')), ('SCALE', scale or '-'),
             ('CREATED_BY', v('drawn_by')), ('CHECKED_BY', v('checked_by')), ('APPROVED_BY', v('approved_by')),
             ('DOCUMENT_TYPE', v('document_type'))]
+
+
+def fmt_length(mm: float, s: Optional[dict] = None) -> str:
+    """A length (model mm) as written on the drawing, in the drawing's dimension unit (house rule: cm)."""
+    s = s or load()
+    if not isinstance(mm, (int, float)) or not math.isfinite(mm):
+        raise ValueError('length must be a number in mm')
+    return f'{round(mm * s["dimensioning"]["display_factor_from_mm"], 2):g}'
 
 
 def general_notes(s: Optional[dict] = None) -> List[str]:
@@ -236,7 +248,10 @@ def _dimstyle(doc, s: dict) -> None:
     ds.dxf.dimtih = 0
     ds.dxf.dimtoh = 0
     ds.dxf.dimzin = 8       # suppress trailing zeros
-    ds.dxf.dimdec = 0
+    ds.dxf.dimdec = 2
+    ds.dxf.dimlfac = d['display_factor_from_mm']
+    ds.dxf.dimrnd = 0.01
+    ds.dxf.dimdsep = ord('.')
     ds.dxf.dimlunit = 2
     from ezdxf.render.arrows import ARROWS
     ds.set_arrows(blk=ARROWS.architectural_tick)
@@ -333,12 +348,17 @@ def audit(doc, package: dict, s: Optional[dict] = None) -> Dict[str, object]:
                 target.append(f'{layout.name}: text "{txt[:40]}" {h:g} mm is not a lettering size')
         if layout.name != 'Layout1' and len(layout):
             texts = [t.dxf.text for t in layout.query('TEXT')]
-            if not any(x.startswith('DWG NO: ') for x in texts) or not any(x.startswith('STATUS: ') for x in texts):
-                findings.append(f'{layout.name}: title block (drawing number, status) missing')
-            ext_x = max((t.dxf.insert.x for t in layout.query('TEXT')), default=0)
-            ext_y = max((t.dxf.insert.y for t in layout.query('TEXT')), default=0)
-            if ext_x > layout.dxf.paper_width or ext_y > layout.dxf.paper_height:
-                findings.append(f'{layout.name}: content beyond the {layout.dxf.paper_width:g} x {layout.dxf.paper_height:g} paper')
+            if not all(any(x.startswith(k) for x in texts) for k in ('DWG NO: ', 'SHEET NO: ', 'STATUS: ')):
+                findings.append(f'{layout.name}: title block (drawing number, sheet number, status) missing')
+            numbers = (package.get('sheet_info') or {}).get('sheet_numbers')
+            if numbers is not None and layout.name not in numbers:
+                findings.append(f'{layout.name}: not in the sheet register')
+            pw = layout.dxf.paper_width - layout.dxf.left_margin - layout.dxf.right_margin
+            ph = layout.dxf.paper_height - layout.dxf.top_margin - layout.dxf.bottom_margin
+            for t in layout.query('TEXT'):
+                x0, y0, x1, y1 = _text_box(t)
+                if x0 < -0.5 or y0 < -0.5 or x1 > pw + 0.5 or y1 > ph + 0.5:
+                    findings.append(f'{layout.name}: "{t.dxf.text[:40]}" runs outside the {pw:g} x {ph:g} printable area')
         if not layout.name.startswith('DT-'):
             continue
         for ins in layout.query('INSERT'):
@@ -374,6 +394,8 @@ def audit(doc, package: dict, s: Optional[dict] = None) -> Dict[str, object]:
                         findings.append(f'{layout.name}: dimension "{mt.text}" plots {h:.2f} mm < {minimum} mm')
                     if re.search(r'\.0+$', mt.text):
                         findings.append(f'{layout.name}: dimension "{mt.text}" shows trailing zeros')
+                    if not dim.dxf.get('text') and mt.text != fmt_length(dim.get_measurement(), s):
+                        findings.append(f'{layout.name}: dimension reads "{mt.text}", measured {fmt_length(dim.get_measurement(), s)} {s["dimensioning"]["units"].lower()}')
     findings += _overlaps(doc)
     term = s['dimensioning']['terminator'].upper()
     for space in _all_spaces(doc):

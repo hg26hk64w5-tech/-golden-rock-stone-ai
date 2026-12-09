@@ -14,6 +14,23 @@ from draftsman_core.policy import validate_wall_authority
 from architectural_massing_v290 import build_architectural_release, export_architectural_dxf
 
 
+def _sheet_numbers(raw,pkg,detail_package,coordination):
+    """Group numbering like the company's shop drawings: <group>-<n> in reading order
+    (elevations, plan, details, fixing schedule, typical diagrams, schedules, notes, RFI)."""
+    from project_details import PER_SHEET
+    group=str(raw.get('sheet_group',1))
+    sd=[s['sheet_no'] for s in pkg['sheet_contract']]
+    first=[x for x in ('SD-02','SD-03','SD-01') if x in sd]
+    pending=sum(1 for r in coordination['records'] if r['status']=='OPEN')
+    order=first+[f'DT-{i:03d}' for i in range(1,math.ceil(len(detail_package['details'])/PER_SHEET)+1)]
+    order+=['FX-01'] if detail_package.get('fixing_schedule') else []
+    order+=[x for x in sd if x not in first and x!='SD-05']
+    order+=[f'CL-{i:03d}' for i in range(1,math.ceil(len(detail_package['panels'])/25)+1)]
+    order+=[f'SN-{i:02d}' for i in range(1,max(1,math.ceil(len(detail_package['stone_types'])/22))+1)]
+    order+=[x for x in sd if x=='SD-05']+[f'RFI-{i:02d}' for i in range(1,math.ceil(pending/11)+1)]
+    return {name:f'{group}-{n}' for n,name in enumerate(order,1)}
+
+
 def generate(raw, approval_lookup, output_dir, language='en'):
     if language not in ('ar','en'):
         raise ValueError('Supported interface languages: ar, en')
@@ -91,10 +108,17 @@ def generate(raw, approval_lookup, output_dir, language='en'):
     coordination=build_register(raw)
     from project_details import compile_package, annotate_package, annotate_numbering
     detail_package=compile_package(raw, pkg)
-    detail_package['view_transforms']=pkg.get('view_transforms',{})
-    detail_package['sheet_info']=dict(owner='GOLDEN ROCK MARBLE',project=project.name,drawing_ref=project.drawing_prefix,
-                                      revision=project.revision,**issue)
     add_section_rfis(coordination, detail_package)
+    detail_package['view_transforms']=pkg.get('view_transforms',{})
+    # Title-block data per project (the company on the drawing is the project's, e.g. DOUBLE Q
+    # for D139); anything not given prints as '-'. Sheets are numbered by group: 1-1, 1-2 ...
+    sheet_info=dict(owner=raw.get('owner'),project=project.name,drawing_ref=project.drawing_prefix,
+                    revision=project.revision,client=raw.get('client'),location=raw.get('location'),
+                    project_no=raw.get('project_no'),**issue)
+    sheet_info['sheet_numbers']=_sheet_numbers(raw,pkg,detail_package,coordination)
+    detail_package['sheet_info']=pkg['sheet_info']=sheet_info
+    detail_package['sheet_numbers']=sheet_info['sheet_numbers']
+    pkg['materials_legend']=raw.get('materials') or [dict(code=w.material_code,description=f"STONE CLADDING {w.stone_thickness_mm.value:g} MM") for w in walls[:1]]
     target=Path(output_dir)/f'{project.id}_{project.revision}_DRAFT.dxf'
     target.parent.mkdir(parents=True,exist_ok=True)
     if target.exists():

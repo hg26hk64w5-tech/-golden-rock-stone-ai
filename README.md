@@ -1,5 +1,17 @@
 # Golden Rock Stone AI v1.6
 
+## Company house style (v2.1) - from the approved shop drawing DQ-26-801
+
+Learned from Eng. Khalil's Villa D139 shop drawing and the client's decisions (see
+`gres_engine/projects/D139_reference_review.md`): dimensions in cm (levels in m; model stays mm),
+every panel joint dimensioned on the elevations with the stone face area, material legend and
+code on the elevations, client / location / project no. in the title block with the company per
+project, sheets numbered by group (1-1, 1-2 ...) and used by the detail callouts, approved fixing
+components as project data with a fixing schedule sheet (FX-01). Per-project data lives in
+`gres_engine/projects/<code>.json` (D139 = DOUBLE Q); `project_profiles.apply_profile()` fills it
+into a payload without overwriting it. The audit also checks every dimension reads its measured
+length in cm and that no text runs outside the printable area.
+
 ## General drafting rules (v2.0)
 
 `gres_engine/drafting_standards/standards.json` holds the rules drafting textbooks teach, from the

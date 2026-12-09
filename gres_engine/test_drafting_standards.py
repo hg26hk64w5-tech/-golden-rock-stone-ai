@@ -203,7 +203,7 @@ class GeneratedDrawing(unittest.TestCase):
                 if d['missing']:
                     self.assertIn('RFI', texts)
                 else:
-                    self.assertIn(d['sheet'], texts)
+                    self.assertIn(pkg['sheet_numbers'][d['sheet']], texts)  # printed sheet number (1-n)
                     self.assertIn(str(d['view']), texts)
         n_bubbles = sum(len(self.doc.layouts.get(x).query('CIRCLE')) for x in ('SD-02', 'SD-03'))
         self.assertEqual(n_bubbles, len(pkg['details']))

@@ -132,10 +132,60 @@ def _standard_fit(poly,x,y,w,h):
     fit,_,_=_fit_poly(poly,x,y,w,h); n=choose_scale(fit); sc=1/n
     x0,y0,x1,y1=_poly_bbox(poly); return n,sc,x+(w-(x1-x0)*sc)/2-x0*sc,y+(h-(y1-y0)*sc)/2-y0*sc
 
+def _datums(edges,lo,hi,tol=25.0):
+    """Joint centre lines: panel edges closer than tol (a joint) merge into one datum; the
+    facade edges are datums too. Model mm."""
+    pts=sorted([lo,hi]+[e for e in edges if lo-1e-6<=e<=hi+1e-6]);groups=[[pts[0]]]
+    for v in pts[1:]:
+        if v-groups[-1][-1]<=tol:groups[-1].append(v)
+        else:groups.append([v])
+    out=[]
+    for g in groups:
+        out.append(lo if lo in g else hi if hi in g else sum(g)/len(g))
+    return out
+
+
+def _chain(sp,datums,sc,origin,fixed,off,vertical=False,h=1.8):
+    """Chain dimension through every datum (sheet mm). Values in the drawing unit (cm). A value
+    that does not fit its segment goes up one text row, alternating, so values never collide."""
+    from drafting_standards import fmt_length
+    from ezdxf.enums import TextEntityAlignment
+    P=lambda v:origin+v*sc;line=fixed+off;bump=0
+    a,b=P(datums[0]),P(datums[-1])
+    if vertical:_line(sp,(line,a),(line,b),'GR-DIMS')
+    else:_line(sp,(a,line),(b,line),'GR-DIMS')
+    for v in datums:
+        q=P(v)
+        if vertical:_line(sp,(fixed,q),(line,q),'GR-DIM-EXT');_line(sp,(line-1.2,q-1.2),(line+1.2,q+1.2),'GR-DIMS')
+        else:_line(sp,(q,fixed),(q,line),'GR-DIM-EXT');_line(sp,(q-1.2,line-1.2),(q+1.2,line+1.2),'GR-DIMS')
+    for u,v in zip(datums,datums[1:]):
+        txt=fmt_length(v-u);seg=(v-u)*sc;w=len(txt)*h*1.05
+        bump=0 if w<=seg-1 else (1 if bump!=1 else 2)
+        mid=P((u+v)/2);gap=.8+bump*(h+1)
+        sign=-1 if (vertical and off<0) else 1
+        t=sp.add_text(txt,height=h,dxfattribs={'layer':'GR-DIMS','rotation':90 if vertical else 0})
+        if vertical:t.set_placement((line-gap if off<0 else line+gap+h,mid),align=TextEntityAlignment.BOTTOM_CENTER)
+        else:t.set_placement((mid,line+gap if off>0 else line-gap-h),align=TextEntityAlignment.BOTTOM_CENTER)
+
+
+def _legend(sp,pkg,x=28,top=576):
+    """Material legend on the elevation sheets (code + description, per project)."""
+    items=pkg.get('materials_legend') or []
+    if not items:return
+    rows=['LEGEND']+[f"{m.get('code','-')}  -  {m.get('description') or '-'}" for m in items[:4]]
+    w=max(len(r) for r in rows)*2.5*1.05+6;hh=6
+    _rect(sp,x,top-hh*len(rows),x+w,top,'GR-VIEW')
+    for i,r in enumerate(rows):
+        _txt(sp,r,(x+3,top-hh*(i+1)+1.8),2.5,'GR-TITLE' if i==0 else 'GR-TEXT')
+        if i:_line(sp,(x,top-hh*i),(x+w,top-hh*i),'GR-VIEW')
+
+
 def _elevation_arch(sp,pkg,model,box,title):
     from drafting_standards import scale_label, format_level
     f=model['facade']; pan=model['panelization']; poly=f['outline']; x,y,w,h=box; n,sc,ox,oy=_standard_fit(poly,x+28,y+18,w-42,h-42)
-    _rect(sp,x,y,x+w,y+h,'GR-VIEW'); _txt(sp,f'{title} - {scale_label(n)}',(x+4,y+h-8),3.5,'GR-TITLE'); _poly(sp,poly,sc,ox,oy,'GR-STONE')
+    face=sum((p['bbox_mm'][2]-p['bbox_mm'][0])*(p['bbox_mm'][3]-p['bbox_mm'][1]) for p in pan['panels'])/1e6
+    code=pkg.get('material',{}).get('name') or '-'
+    _rect(sp,x,y,x+w,y+h,'GR-VIEW'); _txt(sp,f'{title} - {scale_label(n)} - {code} - STONE FACE {face:.2f} SQM',(x+4,y+h-8),3.5,'GR-TITLE'); _poly(sp,poly,sc,ox,oy,'GR-STONE')
     # where this elevation sits on its sheet, so detail callouts can be placed on it later
     pkg.setdefault('view_transforms',{})[f['id']]=dict(sheet=sp.name,scale_n=n,sc=sc,ox=ox,oy=oy)
     # architectural features first
@@ -162,7 +212,12 @@ def _elevation_arch(sp,pkg,model,box,title):
     for p in shown:
         a=p['bbox_mm']; _txt(sp,p['id'],(ox+(a[0]+a[2])*.5*sc-len(p['id'])*1.8*1.05/2,oy+(a[1]+a[3])*.5*sc-.9),1.8,'GR-PANEL-ID')
     if len(shown)<len(visible[::step]):_txt(sp,'PANEL IDS: SEE MODEL SPACE AND STONE NUMBERING SHEETS (SN)',(x+4,y+6),1.8,'GR-NOTE')
-    x0,y0,x1,y1=_poly_bbox(poly); _dim_h(sp,ox+x0*sc,ox+x1*sc,oy+y0*sc,-12,f'{x1-x0:.0f}'); _dim_v(sp,ox+x0*sc,oy+y0*sc,oy+y1*sc,-14,f'{y1-y0:.0f}')
+    from drafting_standards import fmt_length
+    x0,y0,x1,y1=_poly_bbox(poly); _dim_h(sp,ox+x0*sc,ox+x1*sc,oy+y0*sc,-12,fmt_length(x1-x0)); _dim_v(sp,ox+x0*sc,oy+y0*sc,oy+y1*sc,-14,fmt_length(y1-y0))
+    # every panel joint dimensioned (cm), as the fabrication / parts layout needs it
+    pp=[p['bbox_mm'] for p in pan['panels']]
+    _chain(sp,_datums([e for a in pp for e in (a[0],a[2])],x0,x1),sc,ox,oy+y1*sc,7)
+    _chain(sp,_datums([e for a in pp for e in (a[1],a[3])],y0,y1),sc,oy,ox+x0*sc,-7,vertical=True)
     for lv in pkg['levels']:
         yy=lv.get('y_mm')
         if yy is not None and y0<=yy<=y1:
@@ -191,8 +246,8 @@ def export_architectural_dxf(pkg,path):
     for s in pkg['sheet_contract']:
         lay=doc.layouts.new(s['sheet_no']); lay.page_setup(size=A1,margins=(0,0,0,0)); _base(lay,pkg,s)
         if s['sheet_no']=='SD-01': _setting_plan(lay,pkg)
-        elif s['sheet_no']=='SD-02': _elevation_arch(lay,pkg,models['A'],(28,310,630,235),'FRONT ELEVATION - A'); _elevation_arch(lay,pkg,models['B'],(28,42,630,235),'REAR ELEVATION - B')
-        elif s['sheet_no']=='SD-03': _elevation_arch(lay,pkg,models['C'],(28,310,630,235),'LEFT ELEVATION - C'); _elevation_arch(lay,pkg,models['D'],(28,42,630,235),'RIGHT ELEVATION - D')
+        elif s['sheet_no']=='SD-02': _legend(lay,pkg); _elevation_arch(lay,pkg,models['A'],(28,310,630,235),'FRONT ELEVATION - A'); _elevation_arch(lay,pkg,models['B'],(28,42,630,235),'REAR ELEVATION - B')
+        elif s['sheet_no']=='SD-03': _legend(lay,pkg); _elevation_arch(lay,pkg,models['C'],(28,310,630,235),'LEFT ELEVATION - C'); _elevation_arch(lay,pkg,models['D'],(28,42,630,235),'RIGHT ELEVATION - D')
         elif s['sheet_no']=='SD-04': _details(lay,pkg)
         elif s['sheet_no']=='SD-05': _notes(lay,pkg)
     doc.saveas(path); return path
