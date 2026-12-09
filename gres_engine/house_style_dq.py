@@ -271,6 +271,92 @@ def highlighted_sheet(doc, pkg, name, elevations, titles, info):
 
 # ---------------------------------------------------------------- parts layout
 
+def _merge_small(datums: List[float], min_seg: float = 100.0) -> List[float]:
+    """Join segments shorter than min_seg (joint slivers, a strip drawn as several pieces) to their
+    smaller neighbour by dropping the datum between them, as the reference dimensions a 35 cm
+    column once instead of 5 + 25 + 5. Every remaining datum is still a real edge (exact values)."""
+    d = sorted(datums)
+    while len(d) > 2:
+        segs = [(d[i + 1] - d[i], i) for i in range(len(d) - 1)]
+        length, i = min(segs)
+        if length >= min_seg:
+            break
+        if i == 0:
+            d.pop(1)
+        elif i == len(d) - 2:
+            d.pop(i)
+        else:
+            left, right = d[i] - d[i - 1], d[i + 2] - d[i + 1]
+            d.pop(i if left <= right else i + 1)
+    return d
+
+
+def _explicit_rows(lay, rows, sc, ox, oy, bbox):
+    """The engineer's own dimension rows (explicit values), in his order round the part: rows
+    outside the part are stacked 5 mm apart from the nearest edge; rows inside (e.g. an opening
+    width) stay where he put them. Datums are taken to the millimetre, as his dimensions read."""
+    from architectural_massing_v290 import _chain
+    x0, y0, x1, y1 = bbox
+    groups = {'above': [], 'below': [], 'left': [], 'right': [], 'inside': []}
+    for r in rows:
+        if len(r['datums_mm']) < 2:
+            continue
+        L = r['line_mm']
+        if r['axis'] == 'x':
+            groups['above' if L > y1 else 'below' if L < y0 else 'inside'].append(r)
+        else:
+            groups['right' if L > x1 else 'left' if L < x0 else 'inside'].append(r)
+    for side, rs in groups.items():
+        rs.sort(key=lambda r: abs(r['line_mm'] - {'above': y1, 'below': y0, 'left': x0, 'right': x1}.get(side, 0)))
+        for k, r in enumerate(rs):
+            off = 7 + 5 * k
+            spans = r.get('spans_mm') or list(zip(r['datums_mm'], r['datums_mm'][1:]))
+            values = r.get('values_cm') or [None] * len(spans)
+            for (a, b), v in zip(spans, values):   # each of his dimensions with his own value
+                d, t = [a, b], [f'{round(v, 1):g}' if v is not None else None]   # to the mm, as his DIMDEC 1
+                t = t if v is not None else None
+                if side == 'above':
+                    _chain(lay, d, sc, ox, oy + y1 * sc, off, texts=t)
+                elif side == 'below':
+                    _chain(lay, d, sc, ox, oy + y0 * sc, -off, texts=t)
+                elif side == 'left':
+                    _chain(lay, d, sc, oy, ox + x0 * sc, -off, vertical=True, texts=t)
+                elif side == 'right':
+                    _chain(lay, d, sc, oy, ox + x1 * sc, off, vertical=True, texts=t)
+                elif r['axis'] == 'x':
+                    _chain(lay, d, sc, ox, oy + r['line_mm'] * sc, 0.001, texts=t)
+                else:
+                    _chain(lay, d, sc, oy, ox + r['line_mm'] * sc, 0.001, vertical=True, texts=t)
+
+
+def _declutter(lay, geometry_box, layer='GR-DIMS', tries=4):
+    """Dimension values that would print on top of each other move one text row further from the
+    drawing (horizontal values up / down, vertical values left / right), as drafters stagger them."""
+    from drafting_standards import _text_box
+    (gx0, gy0), (gx1, gy1) = geometry_box
+    cx, cy = (gx0 + gx1) / 2, (gy0 + gy1) / 2
+    placed = []
+    clash = lambda b: any(b[0] < q[2] and q[0] < b[2] and b[1] < q[3] and q[1] < b[3] for q in placed)
+    for t in sorted(lay.query(f'TEXT[layer=="{layer}"]'), key=lambda t: (t.dxf.rotation, t.dxf.align_point.x, t.dxf.align_point.y)):
+        box = _text_box(t)
+        k = 0
+        while clash(box) and k < tries:
+            vertical = round(t.dxf.rotation) % 360 == 90
+            step = t.dxf.height + 1.0
+            p = t.dxf.align_point
+            if vertical:
+                d = -step if p.x < cx else step
+                t.dxf.align_point = (p.x + d, p.y)
+                t.dxf.insert = (t.dxf.insert.x + d, t.dxf.insert.y)
+            else:
+                d = step if p.y > cy else -step
+                t.dxf.align_point = (p.x, p.y + d)
+                t.dxf.insert = (t.dxf.insert.x, t.dxf.insert.y + d)
+            box = _text_box(t)
+            k += 1
+        placed.append(box)
+
+
 def parts_sheet(doc, pkg, model, part_no, marks: Dict[str, str]):
     from architectural_massing_v290 import _chain, _datums
     from drafting_standards import choose_scale, fmt_length, scale_label
@@ -281,30 +367,63 @@ def parts_sheet(doc, pkg, model, part_no, marks: Dict[str, str]):
     f = model['facade']
     poly = f['outline']
     x0, y0, x1, y1 = _poly_bbox(poly)
-    box = (ax0 + 34, ay0 + 16, ax1 - 12, ay1 - 30)
+    rows = model.get('dim_rows') or []
+    above = sum(1 for r in rows if r['axis'] == 'x' and r['line_mm'] > y1 - y0 + 1)
+    below = sum(1 for r in rows if r['axis'] == 'x' and r['line_mm'] < 0)
+    left = sum(1 for r in rows if r['axis'] == 'y' and r['line_mm'] < 0)
+    right = sum(1 for r in rows if r['axis'] == 'y' and r['line_mm'] > x1 - x0 + 1)
+    band = lambda n, default: (7 + 5 * n + 2) if n else default   # room for the dimension rows on each side
+    box = (ax0 + band(left, 34), ay0 + band(below, 16), ax1 - band(right, 12), ay1 - 14 - band(above, 16))
     fit = min((box[2] - box[0]) / (x1 - x0), (box[3] - box[1]) / (y1 - y0))
     n = choose_scale(fit)
     sc = 1 / n
     ox = (box[0] + box[2]) / 2 - (x0 + x1) / 2 * sc
     oy = (box[1] + box[3]) / 2 - (y0 + y1) / 2 * sc
     P = lambda x, y: (ox + x * sc, oy + y * sc)
-    lay.add_lwpolyline([P(*p) for p in poly], close=True, dxfattribs={'layer': 'GR-STONE'})
+    if f.get('draw_outline', True):
+        lay.add_lwpolyline([P(*p) for p in poly], close=True, dxfattribs={'layer': 'GR-STONE'})
     panels = model['panelization']['panels']
     for p in panels:
         a = p['bbox_mm']
-        lay.add_lwpolyline([P(a[0], a[1]), P(a[2], a[1]), P(a[2], a[3]), P(a[0], a[3])], close=True, dxfattribs={'layer': 'GR-JOINT'})
+        pts = [P(*q) for q in p['poly_mm']] if p.get('poly_mm') else [P(a[0], a[1]), P(a[2], a[1]), P(a[2], a[3]), P(a[0], a[3])]
+        lay.add_lwpolyline(pts, close=True, dxfattribs={'layer': 'GR-JOINT'})
         mk = marks.get(p['id'])
         if mk and _fits(mk, 1.8, (a[2] - a[0]) * sc * .9) and (a[3] - a[1]) * sc >= 4:
             _text(lay, mk, P((a[0] + a[2]) / 2, (a[1] + a[3]) / 2), 1.8, 'GR-PANEL-MARK', 'MC')
+    seen_bands = set()   # 'TOP' once per TOP strip (its widest cell), as on the reference
+    for p in sorted((p for p in panels if p.get('top_strip')), key=lambda p: -(p['bbox_mm'][2] - p['bbox_mm'][0])):
+        a = p['bbox_mm']
+        band_key = (round(a[1] / 50), round(a[3] / 50), round(a[0] / 2000))
+        if band_key in seen_bands or not _fits('TOP', 1.8, (a[2] - a[0]) * sc):
+            continue
+        seen_bands.add(band_key)
+        _text(lay, 'TOP', P((a[0] + a[2]) / 2, (a[1] + a[3]) / 2), 1.8, 'GR-TEXT', 'MC')
     for o in f.get('openings', []):
         lay.add_lwpolyline([P(o['x'], o['y']), P(o['x'] + o['width'], o['y']), P(o['x'] + o['width'], o['y'] + o['height']), P(o['x'], o['y'] + o['height'])],
                            close=True, dxfattribs={'layer': 'GR-OPENING'})
     pp = [p['bbox_mm'] for p in panels]
-    _chain(lay, _datums([e for a in pp for e in (a[0], a[2])], x0, x1), sc, ox, P(0, y1)[1], P_['chain_offset'])
-    _chain(lay, [x0, x1], sc, ox, P(0, y1)[1], P_['overall_offset'] + 4)
-    _chain(lay, _datums([e for a in pp for e in (a[1], a[3])], y0, y1), sc, oy, P(x0, 0)[0], -P_['chain_offset'], vertical=True)
-    _chain(lay, [y0, y1], sc, oy, P(x0, 0)[0], -(P_['overall_offset'] + 4), vertical=True)
-    area = sum((a[2] - a[0]) * (a[3] - a[1]) for a in pp) / 1e6
+    # the chains dimension the panel module: narrow return strips / joint slivers and the TOP strip are left out
+    main = [p['bbox_mm'] for p in panels if not p.get('top_strip') and not p.get('strip')] or pp
+    mx0, my0 = min(a[0] for a in main), min(a[1] for a in main)
+    mx1, my1 = max(a[2] for a in main), max(a[3] for a in main)
+    top_y = max(y1, max(a[3] for a in pp))
+    if model.get('dim_rows'):
+        _explicit_rows(lay, model['dim_rows'], sc, ox, oy, (x0, y0, x1, top_y))
+    else:
+        xs = [e for a in main if a[2] - a[0] >= 100 for e in (a[0], a[2])]
+        ys = [e for a in main if a[3] - a[1] >= 100 for e in (a[1], a[3])]
+        _chain(lay, _merge_small(_datums(xs, mx0, mx1)), sc, ox, P(0, top_y)[1], P_['chain_offset'])
+        _chain(lay, [mx0, mx1], sc, ox, P(0, top_y)[1], P_['overall_offset'] + 4)
+        _chain(lay, _merge_small(_datums(ys, my0, my1)), sc, oy, P(x0, 0)[0], -P_['chain_offset'], vertical=True)
+        _chain(lay, [my0, my1], sc, oy, P(x0, 0)[0], -(P_['overall_offset'] + 4), vertical=True)
+    def _area(p):
+        if p.get('poly_mm'):
+            q = p['poly_mm']
+            return abs(sum(q[i][0] * q[i - 1][1] - q[i - 1][0] * q[i][1] for i in range(len(q)))) / 2
+        a = p['bbox_mm']
+        return (a[2] - a[0]) * (a[3] - a[1])
+    area = sum(_area(p) for p in panels) / 1e6
+    _declutter(lay, (P(x0, y0), P(x1, y1)))
     label = [P_['label'].format(n=part_no), P_['area'].format(area=area)]
     big = max(f.get('openings', []), key=lambda o: o['width'] * o['height'], default=None)
     if big and big['width'] * sc >= 40 and big['height'] * sc >= 16:

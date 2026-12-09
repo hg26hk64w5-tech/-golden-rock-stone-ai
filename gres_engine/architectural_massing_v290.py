@@ -145,7 +145,7 @@ def _datums(edges,lo,hi,tol=25.0):
     return out
 
 
-def _chain(sp,datums,sc,origin,fixed,off,vertical=False,h=1.8):
+def _chain(sp,datums,sc,origin,fixed,off,vertical=False,h=1.8,texts=None):
     """Chain dimension through every datum (sheet mm). Values in the drawing unit (cm). A value
     that does not fit its segment goes up one text row, alternating, so values never collide."""
     from drafting_standards import fmt_length
@@ -159,7 +159,7 @@ def _chain(sp,datums,sc,origin,fixed,off,vertical=False,h=1.8):
         if vertical:_line(sp,(fixed,q),(line,q),'GR-DIM-EXT');_line(sp,(line-1.2,q-1.2),(line+1.2,q+1.2),'GR-DIMS')
         else:_line(sp,(q,fixed),(q,line),'GR-DIM-EXT');_line(sp,(q-1.2,line-1.2),(q+1.2,line+1.2),'GR-DIMS')
     for u,v in zip(datums,datums[1:]):
-        txt=fmt_length(v-u);seg=(v-u)*sc;w=len(txt)*h*1.05
+        txt=texts[datums.index(u)] if texts else fmt_length(v-u);seg=(v-u)*sc;w=len(txt)*h*1.05
         bump=0 if w<=seg-1 else (1 if bump!=1 else 2)
         mid=P((u+v)/2);gap=.8+bump*(h+1)
         sign=-1 if (vertical and off<0) else 1

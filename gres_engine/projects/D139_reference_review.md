@@ -32,3 +32,20 @@ sheet title, sheet no., rev., date, project no.
 - Spelling on 1-10/1-11: "CEMENTITIOUS INSLULATION COAT".
 - Labels on 1-10 look crowded in our render, possibly due to font substitution (Century Gothic): check in AutoCAD.
 - Material EWST-02 has no description on the drawing.
+
+## Parts imported from the reference (2026-12-09)
+`reference_import.py` read sheets 1-6..1-9: every part as panels in mm, the engineer's own
+dimensions (explicit values take precedence), and the stated area. Result in
+`D139_parts_from_reference.json` (status DRAFT_FROM_REFERENCE_NOT_APPROVED):
+
+| Part | Stated | Drawn | Diff | Dims on panel edges | Status |
+|---|---|---|---|---|---|
+| PART 1 | 81.8 | 81.18 | -0.75 % | 98.6 % | matches (1 % tolerance) |
+| PART 2 | 35.8 | 35.75 | -0.14 % | 100 % | matches |
+| PART 3 | 48.7 | 48.58 | -0.26 % | 97.7 % | matches |
+| PART 4 | 37.8 | 33.90 | -10.3 % | 98.1 % | **RFI**: drawn panels do not reach the stated area (open outlines at the 95 cm piece, the 50 cm extension below, the notch) |
+| PART 5 | 37.6 | 37.59 | -0.03 % | 100 % | matches |
+| PART 6 | 37.6 | 37.59 | -0.03 % | 100 % | matches |
+
+Redrawn in the DQ style (`redraw_dq`): all 220 of his dimension values reproduced exactly; drafting
+audit passed. Our standard scales apply (PART 1, 3, 4 at 1:100; the reference used ~1:52 to fit A3).

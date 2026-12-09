@@ -1,5 +1,14 @@
 # Golden Rock Stone AI v1.6
 
+## Reading a reference shop drawing (v2.3)
+
+`gres_engine/reference_import.py "<drawing>.dxf" out.json` reads the parts sheets of a reference
+shop drawing (A3 frames in model space, panel grid as lines, "PART n" + "<area> SQM"): each part
+becomes panels in mm with the engineer's own dimension rows, checked against the stated area
+(1 % tolerance, else RFI) and against the panel edges. `redraw_dq()` redraws the parts in the DQ
+style with his dimension values. D139: 5 of 6 parts match; PART 4 is an RFI
+(`projects/D139_reference_review.md`). Needs `shapely` (requirements-dev).
+
 ## DQ drawing style (v2.2) - drawing like Eng. Khalil
 
 `drawing_style: "DQ"` (set by `projects/D139.json`) makes the engine produce the sheet set of the
