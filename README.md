@@ -1,5 +1,14 @@
 # Golden Rock Stone AI v1.6
 
+## Fixing layout learned from the reference (v2.4)
+
+`gres_engine/fixing_layout.py` + `drawing_styles/DQ_fixing.json`: the U-channel rule measured on
+the reference fixing sheets (two channels 200 mm from the panel edges, one centre channel under
+540 mm, each stone with its own return, a clip pair at every horizontal joint, 100 mm overhang).
+Reproduces 80 of the reference's 89 channels (PART 3/5/6 exactly). FL fixing layout sheets with
+channel positions in cm, channel metres and clip count are drawn in the DQ package and in
+`redraw_dq`; the rest is listed for the engineer in `projects/D139_reference_review.md`.
+
 ## Reading a reference shop drawing (v2.3)
 
 `gres_engine/reference_import.py "<drawing>.dxf" out.json` reads the parts sheets of a reference

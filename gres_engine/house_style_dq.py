@@ -435,6 +435,65 @@ def parts_sheet(doc, pkg, model, part_no, marks: Dict[str, str]):
     return lay
 
 
+# ---------------------------------------------------------------- fixing layout
+
+def fixing_sheet(doc, model, part_no, name=None, compare_with=None):
+    """FIXING LAYOUT of one part (like reference sheets 1-12..1-15): panels, U-channels 40 mm wide,
+    a clip pair at every horizontal joint on each channel, channel positions dimensioned (cm),
+    channel length and clip count. compare_with: the reference channel centres for this part."""
+    from architectural_massing_v290 import _chain
+    from drafting_standards import choose_scale, scale_label
+    from fixing_layout import compare, layout, load_rules
+    st = load_style()
+    r = load_rules()
+    lay = new_sheet(doc, name or f'FL-{part_no:02d}')
+    ax0, ay0, ax1, ay1 = st['drawing_area']
+    panels = model['panelization']['panels']
+    fl = layout(panels, r)
+    x0 = min(p['bbox_mm'][0] for p in panels)
+    y0 = min(min(p['bbox_mm'][1] for p in panels), min((c['y0'] for c in fl['channels']), default=0))
+    x1 = max(p['bbox_mm'][2] for p in panels)
+    y1 = max(max(p['bbox_mm'][3] for p in panels), max((c['y1'] for c in fl['channels']), default=0))
+    box = (ax0 + 30, ay0 + 26, ax1 - 14, ay1 - 30)
+    n = choose_scale(min((box[2] - box[0]) / (x1 - x0), (box[3] - box[1]) / (y1 - y0)))
+    sc = 1 / n
+    ox = (box[0] + box[2]) / 2 - (x0 + x1) / 2 * sc
+    oy = (box[1] + box[3]) / 2 - (y0 + y1) / 2 * sc
+    P = lambda x, y: (ox + x * sc, oy + y * sc)
+    for p in panels:
+        a = p['bbox_mm']
+        pts = [P(*q) for q in p['poly_mm']] if p.get('poly_mm') else [P(a[0], a[1]), P(a[2], a[1]), P(a[2], a[3]), P(a[0], a[3])]
+        lay.add_lwpolyline(pts, close=True, dxfattribs={'layer': 'GR-JOINT'})
+    hw = r['channel_width_mm'] / 2
+    for c in fl['channels']:
+        lay.add_lwpolyline([P(c['x'] - hw, c['y0']), P(c['x'] + hw, c['y0']), P(c['x'] + hw, c['y1']), P(c['x'] - hw, c['y1'])],
+                           close=True, dxfattribs={'layer': 'GR-FIXING'})
+    s_ = max(0.6, 40 * sc)
+    for f in fl['fixings']:
+        cx, cy = P(f['x'], f['y'])
+        lay.add_lwpolyline([(cx - s_, cy - s_ / 2), (cx + s_, cy - s_ / 2), (cx + s_, cy + s_ / 2), (cx - s_, cy + s_ / 2)],
+                           close=True, dxfattribs={'layer': 'GR-FIXING'})
+    # dimension row as on the reference: outer edges, every channel, and the edges of single-channel
+    # columns (a strip); the joint between two 2-channel panels is not dimensioned (20 + 20 = 40)
+    per_col = {}
+    for c in fl['channels']:
+        per_col.setdefault(tuple(c['column']), []).append(c['x'])
+    edges = {x0, x1} | {c['x'] for c in fl['channels']} | {e for col, xs in per_col.items() if len(xs) == 1 for e in col}
+    edges = sorted(edges)
+    if len(edges) > 1:
+        _chain(lay, edges, sc, ox, P(0, y1)[1], 7)
+    _chain(lay, [x0, x1], sc, ox, P(0, y1)[1], 13)
+    _declutter(lay, (P(x0, y0), P(x1, y1)))
+    lines = [f'PART {part_no} - FIXING LAYOUT', f'U-CHANNEL {fl["channel_length_m"]:.2f} M  -  {fl["clips"]} CLIPS ({r["fixings_per_point"]} PER POINT)']
+    if compare_with is not None:
+        cmp = compare([c['x'] for c in fl['channels']], compare_with)
+        lines.append(f'REFERENCE CHANNELS REPRODUCED: {cmp["matched"]}/{cmp["reference"]} ({cmp["recall_pct"]} %) - DIFFERENCES FOR ENGINEER REVIEW')
+    _centered(lay, lines, (box[0] + box[2]) / 2, ay0 + 10, 300, (2.5,), 'GR-TITLE')
+    _text(lay, f'{model["facade"].get("name") or part_no} - {scale_label(n)} - CHANNEL POSITIONS IN CM - RULE: drawing_styles/DQ_fixing.json',
+          (ax0 + 4, ay1 - 6), 2.5, 'GR-TITLE')
+    return lay, fl
+
+
 # ---------------------------------------------------------------- notes
 
 def notes_sheet(doc, package):
@@ -465,8 +524,12 @@ def build_sheets(doc, pkg, package):
     for name, elevs, titles in st['elevation_pairs']:
         highlighted_sheet(doc, pkg, name, elevs, titles, package['sheet_info'])
     marks = {r['panel_id']: r.get('mark') for r in package['panels']}
+    walls = {w.get('elevation'): w for w in package.get('walls_raw', [])}
     for i, model in enumerate(sorted(pkg['facade_models'], key=lambda m: m['facade']['id']), 1):
         parts_sheet(doc, pkg, model, i, marks)
+    for i, model in enumerate(sorted(pkg['facade_models'], key=lambda m: m['facade']['id']), 1):
+        if (walls.get(model['facade']['id']) or {}).get('fixing_system', 'U_CHANNEL') == 'U_CHANNEL':
+            fixing_sheet(doc, model, i)       # learned U-channel rule (drawing_styles/DQ_fixing.json)
     notes_sheet(doc, package)
     package['view_transforms'] = pkg.get('view_transforms', {})
 
@@ -484,12 +547,12 @@ def finish_sheets(doc, package):
         if name in ('Model', 'Layout1'):
             continue
         prefix = name.split('-')[0]
-        if prefix not in ('HL', 'PL', 'NT'):
+        if prefix not in ('HL', 'PL', 'FL', 'NT'):
             ents = [e for e in lay if e.dxftype() != 'VIEWPORT']
             lay.page_setup(size=(420, 297), margins=(0, 0, 0, 0))
             for e in ents:
                 e.translate(10, 10, 0)
         title = titles.get(name, titles.get(prefix, ['Wall Finish']))
-        if prefix == 'PL':
-            title = titles['PL'] + [f'PART {int(name.split("-")[1])}']
+        if prefix in ('PL', 'FL'):
+            title = titles[prefix] + [f'PART {int(name.split("-")[1])}']
         frame_and_strip(doc, lay, package['sheet_info'], title, 'AS SHOWN' if prefix in ('HL', 'PL', 'DT') else '-')

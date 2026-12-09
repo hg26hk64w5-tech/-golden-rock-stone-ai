@@ -22,6 +22,7 @@ def _sheet_numbers(raw,pkg,detail_package,coordination):
     pending=sum(1 for r in coordination['records'] if r['status']=='OPEN')
     if raw.get('drawing_style')=='DQ':  # the DQ package order (drawing_styles/DQ.json)
         order=['HL-01','HL-02']+[f'PL-{i:02d}' for i in range(1,len(raw['walls'])+1)]
+        order+=[f'FL-{i:02d}' for i,w in enumerate(sorted(raw['walls'],key=lambda w:w['elevation']),1) if w.get('fixing_system','U_CHANNEL')=='U_CHANNEL']
         order+=[f'DT-{i:03d}' for i in range(1,math.ceil(len(detail_package['details'])/PER_SHEET)+1)]
         order+=(['FX-01'] if detail_package.get('fixing_schedule') else [])+['NT-01']
         order+=[f'CL-{i:03d}' for i in range(1,math.ceil(len(detail_package['panels'])/25)+1)]
@@ -141,7 +142,9 @@ def generate(raw, approval_lookup, output_dir, language='en'):
         dq=raw.get('drawing_style')=='DQ'
         if dq:  # company house style: highlighted elevations, parts layouts, notes (house_style_dq)
             import house_style_dq
+            detail_package['walls_raw']=raw['walls']
             house_style_dq.build_sheets(doc,pkg,detail_package)
+            detail_package.pop('walls_raw',None)
         annotate(doc, coordination, detail_package['sheet_info'])
         annotate_package(doc, detail_package)
         annotate_numbering(doc, detail_package)

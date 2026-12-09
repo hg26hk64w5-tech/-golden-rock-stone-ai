@@ -44,7 +44,10 @@ def _sheet_frames(msp) -> Dict[str, tuple]:
     return out
 
 
-def extract_parts(path: str, sheets=('1-6', '1-7', '1-8', '1-9'), layer: str = '0', unit_mm: float = 1000.0) -> List[dict]:
+def extract_parts(path: str, sheets=('1-6', '1-7', '1-8', '1-9'), layer: str = '0', unit_mm: float = 1000.0,
+                  channel_width_mm=(35.0, 45.0), fixing_block: str = '121') -> List[dict]:
+    """Also reads a fixing layout drawn over the panels: U-channels (closed outlines about 40 mm wide)
+    and fixing symbols (INSERTs of fixing_block); they are kept apart from the panel grid."""
     import ezdxf
     from shapely.geometry import LineString, Point
     from shapely.ops import polygonize, unary_union
@@ -59,7 +62,9 @@ def extract_parts(path: str, sheets=('1-6', '1-7', '1-8', '1-9'), layer: str = '
         f = frames[sheet]
         strip_top = f[1] + (f[3] - f[1]) * 0.13            # leave the title strip out
         inside = lambda p: f[0] <= p[0] <= f[2] and strip_top <= p[1] <= f[3]
-        segs = []
+        segs, sheet_channels = [], []
+        sheet_fixings = [(i.dxf.insert.x, i.dxf.insert.y, i.dxf.xscale < 0, round(i.dxf.rotation) % 360)
+                         for i in msp.query('INSERT') if i.dxf.name == fixing_block and inside((i.dxf.insert.x, i.dxf.insert.y))]
         for e in msp.query('LINE LWPOLYLINE'):
             if e.dxf.layer != layer:
                 continue
@@ -70,6 +75,12 @@ def extract_parts(path: str, sheets=('1-6', '1-7', '1-8', '1-9'), layer: str = '
                 if e.closed:
                     pts.append(pts[0])
             if all(inside(p) for p in pts):
+                if e.dxftype() == 'LWPOLYLINE' and e.closed:
+                    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+                    w, h = (max(xs) - min(xs)) * unit_mm, (max(ys) - min(ys)) * unit_mm
+                    if channel_width_mm[0] <= min(w, h) <= channel_width_mm[1] and max(w, h) > 300:
+                        sheet_channels.append((min(xs), min(ys), max(xs), max(ys)))
+                        continue
                 segs += [LineString([a, b]) for a, b in zip(pts, pts[1:]) if a != b]
         faces = [p for p in polygonize(unary_union(segs)) if p.area > 1e-4]
         labels = [(_txt(t), (t.dxf.insert.x, t.dxf.insert.y)) for t in msp.query('TEXT MTEXT')
@@ -160,6 +171,11 @@ def extract_parts(path: str, sheets=('1-6', '1-7', '1-8', '1-9'), layer: str = '
                 edges['y'] |= {round((b[1] - y0) * unit_mm), round((b[3] - y0) * unit_mm)}
             checks = [any(abs(v - e) <= 2 for e in edges[r['axis']]) for r in dim_rows for v in r['datums_mm']]
             dims_on_edges = round(100 * sum(checks) / len(checks), 1) if checks else None
+            near = lambda x: min(names, key=lambda n: abs(n[1][0] - x))[0] == name
+            channels = [[round((c[0] - x0) * unit_mm, 1), round((c[1] - y0) * unit_mm, 1), round((c[2] - x0) * unit_mm, 1), round((c[3] - y0) * unit_mm, 1)]
+                        for c in sheet_channels if near((c[0] + c[2]) / 2)]
+            fixings = [dict(x=round((fx - x0) * unit_mm, 1), y=round((fy - y0) * unit_mm, 1), mirrored=mir, rotation=rot)
+                       for fx, fy, mir, rot in sheet_fixings if near(fx)]
             diff = None if stated is None else (area - stated) / stated
             ok = diff is not None and abs(diff) <= AREA_TOLERANCE
             missing = [] if ok else ([f'AREA_MISMATCH: drawn {area:.2f} m2 vs stated {stated} m2'] if stated else ['STATED_AREA_NOT_FOUND'])
@@ -168,6 +184,7 @@ def extract_parts(path: str, sheets=('1-6', '1-7', '1-8', '1-9'), layer: str = '
                               status='UNVERIFIED_REFERENCE' if ok else 'RFI_REQUIRED', missing=missing,
                               size_mm=[round((max(q.bounds[2] for q in g) - x0) * unit_mm, 1), round((max(q.bounds[3] for q in g) - y0) * unit_mm, 1)],
                               panels=panels, openings=openings, dim_rows=dim_rows, dims_on_panel_edges_pct=dims_on_edges,
+                              channels_mm=channels, fixings_mm=fixings,
                               source=f'{path.split("/")[-1]} sheet {sheet}'))
     return parts
 
@@ -180,7 +197,7 @@ def part_model(part: dict) -> dict:
                 panelization=dict(panels=part['panels']), dim_rows=part.get('dim_rows'))
 
 
-def redraw_dq(parts: List[dict], out_path: str, info: dict) -> dict:
+def redraw_dq(parts: List[dict], out_path: str, info: dict, fixing_parts: List[dict] = None) -> dict:
     """Redraw the parts in the DQ house style (one PARTS LAYOUT sheet per part) and audit them.
     RFI parts are drawn too, with the RFI written on the sheet, so the gap is visible."""
     import ezdxf
@@ -189,7 +206,7 @@ def redraw_dq(parts: List[dict], out_path: str, info: dict) -> dict:
     doc = ezdxf.new('R2018')
     doc.units = 4
     for name in ('GR-BORDER', 'GR-STONE', 'GR-JOINT', 'GR-OPENING', 'GR-DIMS', 'GR-DIM-EXT', 'GR-TITLE', 'GR-TEXT',
-                 'GR-PANEL-MARK', 'GR-RFI', 'GR-NOTE'):
+                 'GR-PANEL-MARK', 'GR-RFI', 'GR-NOTE', 'GR-FIXING'):
         doc.layers.add(name)
     numbers, drawn = {}, []
     usable = [p for p in parts if p.get('panels')]
@@ -202,15 +219,28 @@ def redraw_dq(parts: List[dict], out_path: str, info: dict) -> dict:
         for k, m in enumerate(part.get('missing', [])):
             dq._text(lay, 'RFI: ' + m, (12, 272 - 3.5 * k), 2.5, 'GR-RFI')
         drawn.append(lay.name)
+    fixing = {}
+    by_name = {q['part']: q for q in (fixing_parts or []) if q.get('panels')}
+    for part in usable:   # fixing layout by the learned rule, compared with the reference's own channels when known
+        k = int(part['part'].split()[-1])
+        src = by_name.get(part['part'], part)          # the reference fixing sheet: its panels and channels share coordinates
+        ref = sorted({round((c[0] + c[2]) / 2, 1) for c in src.get('channels_mm', []) if c[3] - c[1] > c[2] - c[0]}) or None
+        lay, fl = dq.fixing_sheet(doc, part_model(src), k, f'FL-{k:02d}', ref)
+        shared = sum(q.get('sheet') == src.get('sheet') for q in by_name.values()) > 1
+        numbers[lay.name] = (src.get('sheet') or 'FL') + (f'-{k}' if shared or src is part else '')
+        fixing[part['part']] = dict(channel_length_m=fl['channel_length_m'], clips=fl['clips'], channels=len(fl['channels']))
+        drawn.append(lay.name)
     info = dict(info, style='DQ', sheet_numbers=numbers)
     for name in drawn:
         lay = doc.layouts.get(name)
-        part = usable[drawn.index(name)]
-        dq.frame_and_strip(doc, lay, info, ['Wall Finish', 'PARTS LAYOUT', part['part']], 'AS SHOWN')
+        k = int(name.split('-')[1])
+        part = next(q for q in usable if int(q['part'].split()[-1]) == k)
+        kind = 'FIXING LAYOUT' if name.startswith('FL') else 'PARTS LAYOUT'
+        dq.frame_and_strip(doc, lay, info, ['Wall Finish', kind, part['part']], 'AS SHOWN')
     ds.apply(doc)
     audit = ds.audit(doc, dict(details=[], sheet_info=info))
     doc.saveas(out_path)
-    return dict(path=out_path, sheets=drawn, sheet_numbers=numbers, drafting_audit=audit)
+    return dict(path=out_path, sheets=drawn, sheet_numbers=numbers, drafting_audit=audit, fixing=fixing)
 
 
 if __name__ == '__main__':

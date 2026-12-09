@@ -49,3 +49,18 @@ dimensions (explicit values take precedence), and the stated area. Result in
 
 Redrawn in the DQ style (`redraw_dq`): all 220 of his dimension values reproduced exactly; drafting
 audit passed. Our standard scales apply (PART 1, 3, 4 at 1:100; the reference used ~1:52 to fit A3).
+
+## Fixing layout learned from sheets 1-12..1-15 (2026-12-09)
+Measured from 89 channels and 1 313 fixing symbols, written as `drawing_styles/DQ_fixing.json`
+and applied by `fixing_layout.py`:
+- two vertical U-channels (40 mm) per panel, **200 mm in from each vertical panel edge**; panels
+  narrower than 540 mm get **one centre channel** (41 -> 20.5, 53 -> 26.5 cm);
+- each stone keeps its own 5 cm return strip (a corner strip is 5 + 41 + 5 = 51 cm);
+- a **clip pair at every horizontal joint** on every channel, on the channel centre;
+- channels 100 mm past the stone at the bottom and top (parapet parts stop under the coping).
+
+Rule vs his channels: PART 3, 5, 6 **100 %**; PART 1 91 %; PART 4 83 %; PART 2 67 %; total
+80 / 89. PART 5 also matches his clip count (306) and channel length (9 x 7.95 m).
+Differences for the engineer: PART 1 end panels (78 cm) carry no channel on the reference
+(fixed from the next wall?); PART 2 head / TOP zone and PART 4 corners use fewer channels than
+the general rule. Sheet 1-14 shows single clips where the others show pairs.
