@@ -1,5 +1,24 @@
 # Golden Rock Stone AI v1.6
 
+## Drawing methods database (v1.7)
+
+The house drawing method is now data, not prose: `gres_engine/drawing_methods/methods.json`
+holds the layers and colours, the hatch per material, label templates, the drafting workflow
+(with AutoCAD commands), the verified data each detail needs, the conflict rules, sheet/plot
+rules, fixing principles, pre-installation notes and site-practice take-off checks.
+`gres_engine/drawing_methods/__init__.py` turns it into code:
+
+- `resolve(detail, data, context)` applies the golden rule: verified data in, values + RFIs out.
+- `plan(decision)` returns an ordered, validated AutoCAD plan (DXFIN, layers, PLINE back to front, TRIM/STRETCH, HATCH, verified-only dimensions, MLEADER labels, title bubble, AUDIT).
+- `layer_script()` writes an AutoCAD `.scr` that creates every GR-SECTION layer.
+- `audit_document(doc, package)` checks a generated DXF against the method. `generate()` now refuses to publish a drawing that fails it (`status: QA_FAILED`, `method_audit.findings`).
+- `coverage()`, `general_notes()`, `panel_weight_kg()`, `rough_quantities()`, `check_takeoff()`.
+
+Rules are expressions evaluated by a whitelisted evaluator (no `eval`). A test proves the
+database gives exactly the same RFIs as the detail engine for ready, missing and conflicting data.
+Unimplemented details (crown, coping, soffit, movement joints, typical sections, internal corner)
+are listed with the data they need and always resolve to RFI.
+
 ## Automatic work-area detection
 
 Batch upload now proposes selectable external-wall work areas from elevation, facade,

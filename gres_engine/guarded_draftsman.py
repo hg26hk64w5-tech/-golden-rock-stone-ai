@@ -103,13 +103,19 @@ def generate(raw, approval_lookup, output_dir, language='en'):
         if audit.errors or audit.fixes:
             return dict(status='QA_FAILED',release_ready=False,
                         audit_errors=len(audit.errors),audit_fixes=len(audit.fixes))
+        # House drawing method (drawing_methods/methods.json): hatches, layers, verified-only
+        # dimensions, titles, labels and sheet rules. A drawing that breaks it is not published.
+        from drawing_methods import audit_document
+        method_audit=audit_document(doc,detail_package)
+        if not method_audit['passed']:
+            return dict(status='QA_FAILED',release_ready=False,method_audit=method_audit)
         with target.open('xb') as published:
             published.write(candidate.read_bytes())
     from operator_messages import describe
     return dict(status='QA_FAILED' if audit.errors or audit.fixes else 'CAD_GENERATED',
         message=describe('CAD_GENERATED',language),interface_language=language,cad_language='en',
         engine_version='2.93',geometry_qa=geometry_qa,coordination=coordination,
-        detail_package=detail_package,
+        detail_package=detail_package,method_audit=method_audit,
         dxf=str(target),audit_errors=len(audit.errors),audit_fixes=len(audit.fixes),
         layouts={l.name:len(l) for l in doc.layouts},
         release_ready=False,blockers=['PLAN_RECONSTRUCTION_PENDING','DETAILS_NOT_PROJECT_APPROVED',

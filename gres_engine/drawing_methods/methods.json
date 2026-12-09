@@ -1,0 +1,909 @@
+{
+  "meta": {
+    "name": "Golden Rock stone detailing - drawing methods database",
+    "version": "1.0.0",
+    "language": "CAD text English/ASCII only; operator messages may be Arabic",
+    "golden_rule": "Never invent a dimension. Every dimension is a verified datum {value, unit: mm, verified: true, source}. Missing, unsupported or conflicting data becomes an RFI and no geometry is drawn for it. Graphic extents are display only and are never dimensioned.",
+    "sources": [
+      "Client reference: Golden-Rock-Stone-AI-Preliminary-Details.pdf p.8",
+      "Supplier concept set structure (HAZ Metal HMP-ALU-U, sheets 1-16) - structure only, not copied",
+      "Site-practice videos listed in the golden-rock-stone-detailing skill"
+    ]
+  },
+  "layers": {
+    "GR-SECTION-STONE": {
+      "color": 7,
+      "role": "stone outline",
+      "material": "STONE"
+    },
+    "GR-SECTION-SUBSTRATE": {
+      "color": 8,
+      "role": "wall / slab substrate",
+      "material": "SUBSTRATE"
+    },
+    "GR-SECTION-WATERPROOF": {
+      "color": 4,
+      "role": "waterproofing coat line"
+    },
+    "GR-SECTION-INSULATION": {
+      "color": 51,
+      "role": "rockwool, only when confirmed",
+      "material": "INSULATION"
+    },
+    "GR-SECTION-CHANNEL": {
+      "color": 1,
+      "role": "U-channel profile",
+      "material": "CHANNEL"
+    },
+    "GR-SECTION-FIXING": {
+      "color": 1,
+      "role": "spring nut, bolt, anchor lines"
+    },
+    "GR-SECTION-SUPPORT": {
+      "color": 6,
+      "role": "load-bearing start angle",
+      "material": "SUPPORT"
+    },
+    "GR-SECTION-MORTAR": {
+      "color": 9,
+      "role": "mortar backfill behind first course",
+      "material": "MORTAR"
+    },
+    "GR-SECTION-FRAME": {
+      "color": 3,
+      "role": "window/door frame by others",
+      "material": "FRAME"
+    },
+    "GR-SECTION-SEALANT": {
+      "color": 6,
+      "role": "sealant + backer rod"
+    },
+    "GR-SECTION-GROUND": {
+      "color": 8,
+      "role": "finished ground line",
+      "material": "GROUND"
+    },
+    "GR-SECTION-BREAK": {
+      "color": 8,
+      "role": "break lines at cropped extents"
+    },
+    "GR-SECTION-DIM": {
+      "color": 2,
+      "role": "dimensions (verified values only)"
+    },
+    "GR-SECTION-LEADER": {
+      "color": 5,
+      "role": "label leaders"
+    },
+    "GR-SECTION-LABEL": {
+      "color": 5,
+      "role": "component labels"
+    },
+    "GR-SECTION-TITLE": {
+      "color": 7,
+      "role": "title bubble + NTS note"
+    },
+    "GR-SECTION-NOTE": {
+      "color": 7,
+      "role": "general notes"
+    },
+    "GR-SECTION-RFI": {
+      "color": 6,
+      "role": "RFI / hold text"
+    },
+    "GR-SECTION-LINK": {
+      "color": 5,
+      "role": "callout links on elevations"
+    }
+  },
+  "materials": {
+    "STONE": {
+      "layer": "GR-SECTION-STONE",
+      "hatch": "SOLID",
+      "hatch_color": 30,
+      "scale": 1.0,
+      "label": "STONE CLADDING {t} MM"
+    },
+    "SUBSTRATE": {
+      "layer": "GR-SECTION-SUBSTRATE",
+      "hatch": "ANSI31",
+      "hatch_color": 8,
+      "scale": 4.0,
+      "label": "SUBSTRATE: {spec}"
+    },
+    "FRAME": {
+      "layer": "GR-SECTION-FRAME",
+      "hatch": "ANSI37",
+      "hatch_color": 3,
+      "scale": 1.5,
+      "label": "{kind} FRAME BY OTHERS"
+    },
+    "INSULATION": {
+      "layer": "GR-SECTION-INSULATION",
+      "hatch": "SOLID",
+      "hatch_color": 51,
+      "scale": 1.0,
+      "label": "ROCKWOOL {t} MM"
+    },
+    "CHANNEL": {
+      "layer": "GR-SECTION-CHANNEL",
+      "hatch": "SOLID",
+      "hatch_color": 1,
+      "scale": 1.0,
+      "label": "U-CHANNEL {w} x {d} x {g}"
+    },
+    "MORTAR": {
+      "layer": "GR-SECTION-MORTAR",
+      "hatch": "SOLID",
+      "hatch_color": 9,
+      "scale": 1.0,
+      "label": "MORTAR BACKFILL {h} MM"
+    },
+    "SUPPORT": {
+      "layer": "GR-SECTION-SUPPORT",
+      "hatch": "SOLID",
+      "hatch_color": 6,
+      "scale": 1.0,
+      "label": "START ANGLE L{leg} x {leg} x {t} - LOAD-BEARING"
+    },
+    "GROUND": {
+      "layer": "GR-SECTION-GROUND",
+      "hatch": "EARTH",
+      "hatch_color": 8,
+      "scale": 2.0,
+      "label": "FINISHED GROUND LEVEL"
+    }
+  },
+  "label_templates": {
+    "STONE": "STONE CLADDING {t} MM",
+    "CHANNEL": "U-CHANNEL {w} x {d} x {g}",
+    "FIXING": "SPRING NUT + BOLT - DESIGN PENDING",
+    "SUPPORT_FIX": "SUPPORT BRACKET + ANCHOR - DESIGN PENDING",
+    "SUBSTRATE": "SUBSTRATE: {spec}",
+    "WATERPROOF": "WATERPROOFING: {spec}",
+    "INSULATION": "ROCKWOOL {t} MM",
+    "FRAME": "{kind} FRAME BY OTHERS",
+    "SEALANT": "SEALANT: {spec}",
+    "CORNER_JOINT": "CORNER JOINT: {joint}",
+    "TITLE_NOTE": "NTS - DIMENSIONS FROM VERIFIED PROJECT DATA ONLY"
+  },
+  "label_style": {
+    "case": "UPPER",
+    "one_label_per_component": true,
+    "leaders_must_not_cross": true,
+    "top_slot_to_highest_target": true,
+    "labels_grouped_one_side": true,
+    "ascii_only": true
+  },
+  "build_up_order": [
+    "GROUND",
+    "SUBSTRATE",
+    "WATERPROOF",
+    "INSULATION",
+    "CHANNEL",
+    "FIXING",
+    "STONE",
+    "FRAME",
+    "SEALANT"
+  ],
+  "workflow": [
+    {
+      "step": 1,
+      "id": "IMPORT_ARCHITECT",
+      "commands": [
+        "DXFIN"
+      ],
+      "rule": "Start from the architect's real section/elevation; never draw from memory."
+    },
+    {
+      "step": 2,
+      "id": "LAYERS",
+      "commands": [
+        "LAYER"
+      ],
+      "rule": "Create the GR-SECTION-* layers with their colours before drawing."
+    },
+    {
+      "step": 3,
+      "id": "STONE_OUTLINE",
+      "commands": [
+        "PLINE"
+      ],
+      "rule": "Stone as a closed outline at its real verified thickness."
+    },
+    {
+      "step": 4,
+      "id": "FIT_TO_CONDITIONS",
+      "commands": [
+        "TRIM",
+        "STRETCH",
+        "MOVE"
+      ],
+      "rule": "Fit to real wall/opening; geometry must close with no gaps."
+    },
+    {
+      "step": 5,
+      "id": "BUILD_UP",
+      "commands": [
+        "PLINE",
+        "OFFSET"
+      ],
+      "rule": "Draw layers back to front in build_up_order."
+    },
+    {
+      "step": 6,
+      "id": "HATCH",
+      "commands": [
+        "HATCH"
+      ],
+      "rule": "One pattern per material, as in materials."
+    },
+    {
+      "step": 7,
+      "id": "DIMENSION",
+      "commands": [
+        "DIMLINEAR",
+        "DIMALIGNED"
+      ],
+      "rule": "Dimension verified values only."
+    },
+    {
+      "step": 8,
+      "id": "LABEL",
+      "commands": [
+        "MLEADER"
+      ],
+      "rule": "One capital label per component with label_templates; leaders never cross."
+    },
+    {
+      "step": 9,
+      "id": "MATERIAL_TAG",
+      "commands": [
+        "MLEADER"
+      ],
+      "rule": "Material tag (e.g. ST-01) when the project has a stone schedule.",
+      "optional": true
+    },
+    {
+      "step": 10,
+      "id": "TITLE_BUBBLE",
+      "commands": [
+        "CIRCLE",
+        "LINE",
+        "TEXT"
+      ],
+      "rule": "Circle with cross + SECTION title + NTS note under the detail."
+    },
+    {
+      "step": 11,
+      "id": "QA",
+      "commands": [
+        "REGENALL",
+        "AUDIT"
+      ],
+      "rule": "Audit the drawing against this database before release."
+    }
+  ],
+  "datum_groups": {
+    "installation": {
+      "source": "wall.installation",
+      "fields": [
+        "cavity_mm",
+        "channel_width_mm",
+        "channel_depth_mm",
+        "channel_gauge_mm",
+        "channel_clearance_mm"
+      ],
+      "optional": [
+        "insulation_mm"
+      ],
+      "prefix": "installation"
+    },
+    "opening": {
+      "source": "opening.termination (+ sections.<SIDE>)",
+      "fields": [
+        "joint_mm",
+        "frame_offset_mm",
+        "frame_depth_mm",
+        "frame_width_mm",
+        "return_depth_mm"
+      ],
+      "specs": [
+        "sealant",
+        "waterproofing"
+      ],
+      "prefix": "termination"
+    },
+    "base": {
+      "source": "wall.base",
+      "fields": [
+        "ground_clearance_mm",
+        "start_angle_leg_mm",
+        "start_angle_thickness_mm"
+      ],
+      "optional": [
+        "mortar_backfill_mm",
+        "insulation_termination_mm"
+      ],
+      "specs": [
+        "waterproofing"
+      ],
+      "prefix": "base",
+      "requires_with": {
+        "insulation_termination_mm": "installation.insulation_mm"
+      }
+    },
+    "corner": {
+      "source": "wall.corners[]",
+      "fields": [],
+      "specs": [
+        "corner_joint",
+        "waterproofing"
+      ],
+      "prefix": "corner"
+    }
+  },
+  "signed_fields": [
+    "frame_offset_mm",
+    "threshold_level_mm"
+  ],
+  "positive_fields": [
+    "joint_mm",
+    "frame_depth_mm",
+    "frame_width_mm",
+    "return_depth_mm",
+    "cavity_mm",
+    "channel_width_mm",
+    "channel_depth_mm",
+    "channel_gauge_mm"
+  ],
+  "rule_sets": {
+    "INSTALLATION": [
+      {
+        "id": "CHANNEL_GAUGE_CONFLICT",
+        "fail_if": "2 * channel_gauge_mm >= min(channel_width_mm, channel_depth_mm)",
+        "why": "Channel walls would meet: gauge too thick for the profile."
+      },
+      {
+        "id": "CHANNEL_CAVITY_CONFLICT",
+        "fail_if": "channel_clearance_mm + channel_depth_mm > cavity_mm",
+        "why": "Channel does not fit in the cavity."
+      },
+      {
+        "id": "INSULATION_CAVITY_CONFLICT",
+        "fail_if": "insulation_mm <= 0 or insulation_mm >= cavity_mm - channel_clearance_mm",
+        "why": "Rockwool must leave the stone-side clearance open."
+      }
+    ],
+    "OPENING": [
+      {
+        "id": "RETURN_DEPTH_CONFLICT",
+        "fail_if": "return_depth_mm <= stone_thickness_mm",
+        "why": "Return must be deeper than the stone."
+      },
+      {
+        "id": "FRAME_RETURN_CONFLICT",
+        "fail_if": "frame_offset_mm < 0 or frame_offset_mm + frame_depth_mm > return_depth_mm",
+        "why": "Frame must sit inside the return."
+      },
+      {
+        "id": "SILL_FALL_CONFLICT",
+        "fail_if": "sill_fall_mm > return_depth_mm",
+        "why": "Fall larger than the sill return."
+      },
+      {
+        "id": "FRAME_SILL_CLEARANCE_CONFLICT",
+        "fail_if": "joint_mm <= sill_fall_mm * frame_depth_mm / return_depth_mm",
+        "why": "Falling sill would close the joint under the frame.",
+        "sides": [
+          "SILL",
+          "THRESHOLD"
+        ]
+      }
+    ],
+    "BASE": [
+      {
+        "id": "START_ANGLE_TOO_SHORT",
+        "fail_if": "start_angle_thickness_mm <= 0 or start_angle_leg_mm - start_angle_thickness_mm < stone_thickness_mm / 2",
+        "why": "Start angle must bear at least half the stone thickness."
+      },
+      {
+        "id": "START_ANGLE_VISIBLE_BEYOND_FACE",
+        "fail_if": "start_angle_thickness_mm > 0 and start_angle_leg_mm - start_angle_thickness_mm >= stone_thickness_mm / 2 and start_angle_leg_mm - start_angle_thickness_mm > stone_thickness_mm",
+        "why": "Start angle would project past the stone face."
+      },
+      {
+        "id": "INSULATION_TERMINATION_CONFLICT",
+        "fail_if": "insulation_termination_mm < mortar_backfill_mm",
+        "why": "Insulation cannot stop inside the mortar backfill."
+      }
+    ],
+    "CORNER": [
+      {
+        "id": "BIRDS_MOUTH_STONE_TOO_THIN",
+        "fail_if": "corner_joint == '5MM_THEN_45_BIRDS_MOUTH' and stone_thickness_mm <= 5",
+        "why": "Stone too thin for a 5 mm nose."
+      }
+    ]
+  },
+  "corner_joints": {
+    "45_DEGREE_MITRE": {
+      "label": "45 DEGREE MITRE",
+      "constant_dims_mm": []
+    },
+    "5MM_THEN_45_BIRDS_MOUTH": {
+      "label": "5 MM THEN 45 DEGREE BIRD'S MOUTH",
+      "constant_dims_mm": [
+        5
+      ]
+    }
+  },
+  "detail_types": {
+    "JAMB_LEFT": {
+      "status": "IMPLEMENTED",
+      "view": "HORIZONTAL_SECTION",
+      "title": "SECTION: TYPICAL {kind} JAMB DETAIL (LEFT)",
+      "groups": [
+        "opening",
+        "installation"
+      ],
+      "rule_sets": [
+        "INSTALLATION",
+        "OPENING"
+      ],
+      "components": [
+        "SUBSTRATE",
+        "WATERPROOF",
+        "INSULATION",
+        "CHANNEL",
+        "FIXING",
+        "STONE",
+        "FRAME",
+        "SEALANT"
+      ],
+      "dimensions": [
+        "stone_thickness_mm",
+        "joint_mm",
+        "return_depth_mm",
+        "cavity_mm",
+        "channel_width_mm"
+      ],
+      "systems": [
+        "U_CHANNEL"
+      ]
+    },
+    "JAMB_RIGHT": {
+      "status": "IMPLEMENTED",
+      "view": "HORIZONTAL_SECTION",
+      "title": "SECTION: TYPICAL {kind} JAMB DETAIL (RIGHT)",
+      "groups": [
+        "opening",
+        "installation"
+      ],
+      "rule_sets": [
+        "INSTALLATION",
+        "OPENING"
+      ],
+      "components": [
+        "SUBSTRATE",
+        "WATERPROOF",
+        "INSULATION",
+        "CHANNEL",
+        "FIXING",
+        "STONE",
+        "FRAME",
+        "SEALANT"
+      ],
+      "dimensions": [
+        "stone_thickness_mm",
+        "joint_mm",
+        "return_depth_mm",
+        "cavity_mm",
+        "channel_width_mm"
+      ],
+      "systems": [
+        "U_CHANNEL"
+      ],
+      "mirror_of": "JAMB_LEFT"
+    },
+    "HEAD": {
+      "status": "IMPLEMENTED",
+      "view": "VERTICAL_SECTION",
+      "title": "SECTION: TYPICAL {kind} HEAD DETAIL",
+      "groups": [
+        "opening",
+        "installation"
+      ],
+      "rule_sets": [
+        "INSTALLATION",
+        "OPENING"
+      ],
+      "components": [
+        "SUBSTRATE",
+        "WATERPROOF",
+        "INSULATION",
+        "CHANNEL",
+        "FIXING",
+        "STONE",
+        "FRAME",
+        "SEALANT"
+      ],
+      "dimensions": [
+        "stone_thickness_mm",
+        "joint_mm",
+        "return_depth_mm",
+        "cavity_mm",
+        "channel_width_mm"
+      ],
+      "systems": [
+        "U_CHANNEL"
+      ]
+    },
+    "SILL": {
+      "status": "IMPLEMENTED",
+      "view": "VERTICAL_SECTION",
+      "title": "SECTION: TYPICAL WINDOW SILL DETAIL",
+      "groups": [
+        "opening",
+        "installation"
+      ],
+      "extra_fields": [
+        "sill_fall_mm"
+      ],
+      "rule_sets": [
+        "INSTALLATION",
+        "OPENING"
+      ],
+      "components": [
+        "SUBSTRATE",
+        "WATERPROOF",
+        "INSULATION",
+        "CHANNEL",
+        "FIXING",
+        "STONE",
+        "FRAME",
+        "SEALANT"
+      ],
+      "dimensions": [
+        "stone_thickness_mm",
+        "joint_mm",
+        "return_depth_mm",
+        "cavity_mm",
+        "channel_width_mm"
+      ],
+      "systems": [
+        "U_CHANNEL"
+      ]
+    },
+    "THRESHOLD": {
+      "status": "IMPLEMENTED",
+      "view": "VERTICAL_SECTION",
+      "title": "SECTION: TYPICAL DOOR THRESHOLD DETAIL",
+      "groups": [
+        "opening",
+        "installation"
+      ],
+      "extra_fields": [
+        "sill_fall_mm",
+        "threshold_level_mm"
+      ],
+      "rule_sets": [
+        "INSTALLATION",
+        "OPENING"
+      ],
+      "components": [
+        "SUBSTRATE",
+        "WATERPROOF",
+        "INSULATION",
+        "CHANNEL",
+        "FIXING",
+        "STONE",
+        "FRAME",
+        "SEALANT"
+      ],
+      "dimensions": [
+        "stone_thickness_mm",
+        "joint_mm",
+        "return_depth_mm",
+        "cavity_mm",
+        "channel_width_mm"
+      ],
+      "systems": [
+        "U_CHANNEL"
+      ]
+    },
+    "WALL_CORNER": {
+      "status": "IMPLEMENTED",
+      "view": "HORIZONTAL_SECTION",
+      "title": "SECTION: TYPICAL WALL CORNER DETAIL",
+      "groups": [
+        "corner",
+        "installation"
+      ],
+      "rule_sets": [
+        "INSTALLATION",
+        "CORNER"
+      ],
+      "components": [
+        "SUBSTRATE",
+        "WATERPROOF",
+        "INSULATION",
+        "CHANNEL",
+        "FIXING",
+        "STONE"
+      ],
+      "dimensions": [
+        "stone_thickness_mm",
+        "cavity_mm",
+        "channel_width_mm"
+      ],
+      "systems": [
+        "U_CHANNEL"
+      ],
+      "corner_kinds": [
+        "EXTERNAL"
+      ]
+    },
+    "WALL_BASE": {
+      "status": "IMPLEMENTED",
+      "view": "VERTICAL_SECTION",
+      "title": "SECTION: TYPICAL WALL BASE DETAIL",
+      "groups": [
+        "base",
+        "installation"
+      ],
+      "rule_sets": [
+        "INSTALLATION",
+        "BASE"
+      ],
+      "components": [
+        "GROUND",
+        "SUBSTRATE",
+        "WATERPROOF",
+        "INSULATION",
+        "MORTAR",
+        "SUPPORT",
+        "CHANNEL",
+        "FIXING",
+        "STONE"
+      ],
+      "dimensions": [
+        "stone_thickness_mm",
+        "cavity_mm",
+        "ground_clearance_mm",
+        "start_angle_leg_mm"
+      ],
+      "systems": [
+        "U_CHANNEL"
+      ]
+    },
+    "INTERNAL_CORNER": {
+      "status": "RFI_UNTIL_SPECIFIED",
+      "view": "HORIZONTAL_SECTION",
+      "title": "SECTION: TYPICAL INTERNAL CORNER DETAIL",
+      "needs": [
+        "corner joint type for internal corners",
+        "waterproofing continuity",
+        "installation group"
+      ]
+    },
+    "CROWN": {
+      "status": "NOT_IMPLEMENTED",
+      "view": "VERTICAL_SECTION",
+      "title": "SECTION: TYPICAL CROWN DETAIL",
+      "needs": [
+        "crown_height_mm",
+        "front_projection_mm",
+        "back_projection_mm",
+        "top_slope",
+        "l_angle size",
+        "LED profile data if any"
+      ]
+    },
+    "BALUSTRADE_CROWN": {
+      "status": "NOT_IMPLEMENTED",
+      "view": "VERTICAL_SECTION",
+      "title": "SECTION: TYPICAL ROOF BALUSTRADE CROWN DETAIL",
+      "needs": [
+        "crown_height_mm",
+        "projections",
+        "slope",
+        "rail interface by others",
+        "l_angle size"
+      ]
+    },
+    "COPING": {
+      "status": "NOT_IMPLEMENTED",
+      "view": "VERTICAL_SECTION",
+      "title": "SECTION: TYPICAL COPING DETAIL",
+      "needs": [
+        "coping width",
+        "fall",
+        "drip groove",
+        "waterproofing termination"
+      ]
+    },
+    "SOFFIT": {
+      "status": "NOT_IMPLEMENTED",
+      "view": "VERTICAL_SECTION",
+      "title": "SECTION: TYPICAL SOFFIT DETAIL",
+      "needs": [
+        "soffit substrate",
+        "hanger/restraint design",
+        "edge return"
+      ]
+    },
+    "MOVEMENT_JOINT_VERTICAL": {
+      "status": "NOT_IMPLEMENTED",
+      "view": "HORIZONTAL_SECTION",
+      "title": "SECTION: TYPICAL VERTICAL MOVEMENT JOINT",
+      "needs": [
+        "movement joint width from design intent",
+        "sealant",
+        "backer rod"
+      ]
+    },
+    "MOVEMENT_JOINT_HORIZONTAL": {
+      "status": "NOT_IMPLEMENTED",
+      "view": "VERTICAL_SECTION",
+      "title": "SECTION: TYPICAL HORIZONTAL MOVEMENT JOINT",
+      "needs": [
+        "movement joint width from design intent",
+        "sealant",
+        "backer rod"
+      ]
+    },
+    "TYPICAL_VERTICAL_SECTION": {
+      "status": "NOT_IMPLEMENTED",
+      "view": "VERTICAL_SECTION",
+      "title": "SECTION: TYPICAL VERTICAL SECTION",
+      "needs": [
+        "installation group",
+        "panel height",
+        "horizontal joint"
+      ]
+    },
+    "TYPICAL_HORIZONTAL_SECTION": {
+      "status": "NOT_IMPLEMENTED",
+      "view": "HORIZONTAL_SECTION",
+      "title": "SECTION: TYPICAL HORIZONTAL SECTION",
+      "needs": [
+        "installation group",
+        "panel width",
+        "vertical joint"
+      ]
+    }
+  },
+  "complete_package": {
+    "rule": "A full facade package covers every one of these groups, each on its own sheet with a 1:50 key elevation pointing to where it occurs.",
+    "groups": {
+      "TYPICAL_SECTIONS": [
+        "TYPICAL_VERTICAL_SECTION",
+        "TYPICAL_HORIZONTAL_SECTION"
+      ],
+      "OPENINGS": [
+        "JAMB_LEFT",
+        "JAMB_RIGHT",
+        "HEAD",
+        "SILL"
+      ],
+      "TOP_OF_WALL": [
+        "COPING",
+        "CROWN"
+      ],
+      "BASE": [
+        "WALL_BASE"
+      ],
+      "CORNERS": [
+        "WALL_CORNER",
+        "INTERNAL_CORNER"
+      ],
+      "MOVEMENT_JOINTS": [
+        "MOVEMENT_JOINT_VERTICAL",
+        "MOVEMENT_JOINT_HORIZONTAL"
+      ]
+    },
+    "any_of": {
+      "TOP_OF_WALL": true
+    }
+  },
+  "holds": [
+    "FIXING_CONNECTION_DESIGN_PENDING",
+    "STRUCTURAL_REVIEW_PENDING",
+    "EDGE_AND_GROOVE_DESIGN_PENDING"
+  ],
+  "sheet": {
+    "size": "A3",
+    "paper_mm": [
+      420,
+      297
+    ],
+    "printable_mm": [
+      400,
+      277
+    ],
+    "origin": "printable-area corner",
+    "max_details_per_sheet": 2,
+    "min_label_height_mm": 1.8,
+    "min_title_height_mm": 2.5,
+    "font_width_factor": 1.0,
+    "colour_7_note": "Colour 7 is white on AutoCAD's dark background and black when plotted."
+  },
+  "fixing_principles": [
+    "EXTERNAL CLADDING IS MECHANICALLY (DRY) FIXED. ADHESIVE OR WET FIXING ALONE IS NOT PERMITTED EXTERNALLY.",
+    "BUILD-UP ON SITE: WATERPROOFING FIRST, THEN ANCHORS / CHANNELS, THEN STONE.",
+    "INSTALL BOTTOM COURSE FIRST; EVERY COURSE SITS ON A SUPPORT BELOW. FIRST COURSE NEEDS A STARTER SUPPORT.",
+    "EACH STONE IS SUPPORTED FROM BELOW (LOAD-BEARING) AND RESTRAINED FROM ABOVE (WIND / OVERTURNING).",
+    "DESIGN LOADS: DEAD LOAD, WIND PRESSURE AND SUCTION, DYNAMIC / IMPACT LOAD - BY STRUCTURAL ENGINEER.",
+    "FIXINGS ALLOW SITE TOLERANCE ADJUSTMENT ONLY WHERE THE PROJECT DATA CONFIRMS IT.",
+    "STONE KERF CUT WITH A GROOVE CUTTER, NARROW AND STRAIGHT; NEVER WIDENED WITH AN ANGLE GRINDER.",
+    "ANCHOR SET ABOUT HALF INTO THE KERF AND BONDED WITH THE APPROVED ADHESIVE - GROOVE SIZE DESIGN PENDING.",
+    "FIXING SIZES (BOLTS, SPRING NUTS, ANGLES) ARE DESIGN PENDING UNTIL CONFIRMED BY THE STRUCTURAL ENGINEER."
+  ],
+  "pre_installation_conditions": [
+    "WALL OPENINGS AND GAPS CLOSED; WALL PLASTERED / RENDERED.",
+    "WATERPROOFING (DAMP-PROOFING MEMBRANE) APPLIED AND CONTINUOUS BEFORE ANY BRACKET.",
+    "ROCKWOOL / INSULATION ONLY WHERE THE PROJECT SPECIFIES IT.",
+    "MOCK-UP PANEL INSTALLED AND APPROVED BEFORE PRODUCTION."
+  ],
+  "inspection_checklist": [
+    "MEMBRANE CONTINUOUS",
+    "FRAME PLUMB AND LEVEL (STRINGS ALONG ROWS AND FULL HEIGHT)",
+    "HOOKS / FIXINGS TIGHT",
+    "PANELS DO NOT MOVE WHEN PUSHED",
+    "JOINTS EQUAL, ALIGNED AND FULLY SEALED",
+    "BUILT AS PER THE APPROVED SHOP DRAWINGS"
+  ],
+  "site_practice_checks": {
+    "scope": "Rough checks for a take-off only - never a design value. Confirm per project.",
+    "stone_density_kg_m3": 2700,
+    "per_m2": {
+      "rail_m": 2.5,
+      "brackets": 5,
+      "hooks": 8
+    },
+    "tolerance_ratio": 0.5,
+    "rail_end_gap_mm": [
+      10,
+      20
+    ],
+    "bracket_spacing_max_m": 1.3,
+    "min_pinned_stone_thickness_mm": 30
+  },
+  "steel_frame": {
+    "rules": [
+      "MEMBER SECTIONS FROM THE PROJECT NODE DETAIL ONLY.",
+      "HORIZONTAL SPACING = PANEL HEIGHT + JOINT (THE PANEL MODULE).",
+      "NO FRAMING ACROSS WINDOW / DOOR OPENINGS.",
+      "MEMBER INSERTION IS ITS CENTRE LINE: OFFSET BY MEMBER DEPTH + STONE THICKNESS.",
+      "REPORT STONE FACE AREA (M2) AND STEEL WEIGHT (KG) FROM THE SAME DRAWING."
+    ],
+    "steel_density_kg_m3": 7850
+  },
+  "paving": {
+    "build_up": [
+      "SUBGRADE",
+      "GEOTEXTILE",
+      "SUB-BASE TYPE 1 COMPACTED",
+      "MORTAR BED (FULL)",
+      "BOND SLURRY / PRIMER",
+      "STONE"
+    ],
+    "min_sub_base_mm": 100,
+    "compaction_layer_mm": [
+      50,
+      75
+    ],
+    "joint_mm": [
+      10,
+      15
+    ],
+    "drawing_must_show": [
+      "build-up thicknesses",
+      "falls with arrows and %",
+      "joint width",
+      "edge restraint / kerb",
+      "drainage points"
+    ]
+  }
+}
