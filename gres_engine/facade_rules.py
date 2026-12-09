@@ -77,6 +77,8 @@ RULES = [
          'WALL_BASE_DETAIL_MISSING: every wall needs a starter support under its first course.'),
     Rule('C-TOP', 'CHECK', 'CW_COURSE', 'ep. 9',
          'TOP_CLOSURE_DETAIL_MISSING: every wall needs a top closure (crown, coping or parapet) detail.'),
+    Rule('C-TYPICAL', 'CHECK', 'CW_COURSE', 'ep. 10-11',
+         'TYPICAL_SECTIONS_MISSING: the typical vertical and horizontal sections fix the build-up; every other detail follows them.'),
     Rule('C-THIN', 'CHECK', 'CW_COURSE', 'ep. 10-11',
          'STONE_THINNER_THAN_25MM: external dry-fixed stone below 25 mm needs the engineer\'s explicit acceptance.'),
     Rule('C-WIDE', 'CHECK', 'CW_COURSE', 'ep. 12',
@@ -119,6 +121,8 @@ def review(raw, detail_package):
         have = sides.get(w['id'], set())
         if 'WALL_BASE' not in have:
             warnings.append(_warn('C-BASE', w['id']))
+        if not {'TYPICAL_VERTICAL', 'TYPICAL_HORIZONTAL'} <= have:
+            warnings.append(_warn('C-TYPICAL', w['id']))
         if 'WALL_CROWN' not in have:
             warnings.append(_warn('C-TOP', w['id']))
         if w.get('stone_thickness_mm', 0) < 25:

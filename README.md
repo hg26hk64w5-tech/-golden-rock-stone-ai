@@ -28,6 +28,11 @@ reference videos and supplier set: `WEAKNESSES_REVIEW_AR.md`.
   substrate, waterproofing, confirmed rockwool. Checks: height > two returns, face fits both
   projections, split/groove fit the face, groove depth < t/2, room for the frame; any failure
   is an RFI in `coordination.wall_rfis` and blocks release.
+- **Typical vertical and horizontal sections** of the plain wall: `wall.typical_sections =
+  {horizontal_joint_mm, vertical_joint_mm, channel_edge_offset_mm, waterproofing}`. Panel
+  module = the wall's most common engine panel; with `kerf_mm` 0 the stone is module - joint,
+  with `kerf_mm` > 0 the kerf must equal the joint (`JOINT_KERF_CONFLICT`). The vertical section
+  labels the fixing at each panel bottom as SUPPORT and at its top as RESTRAINT (design pending).
 - **Reference-video rules as code** (`gres_engine/facade_rules.py`): 23 rules citing video and
   time. Non-blocking warnings in `facade_review.warnings` (base / top closure missing, stone
   < 25 mm, panels > 800 mm wide or > 1 m2); weights per panel / stone type / total only from a

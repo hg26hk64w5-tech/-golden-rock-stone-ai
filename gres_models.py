@@ -100,6 +100,7 @@ class GresWall(Strict):
     corners: Optional[List[Dict[str, Any]]] = None
     base: Optional[Dict[str, Any]] = None
     crown: Optional[Dict[str, Any]] = None
+    typical_sections: Optional[Dict[str, Any]] = None
     stone_density_kg_m3: Optional[Dict[str, Any]] = None
     geometry_source: Optional[str] = Field(default=None, max_length=600)
 

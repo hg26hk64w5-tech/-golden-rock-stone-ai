@@ -84,6 +84,7 @@ def compile_package(raw, pkg):
         details+=_corner_details(raw,wall,panels,fix,cursor)
         details+=_base_details(raw,wall,panels,fix,cursor)
         details+=_crown_details(raw,wall,panels,fix,cursor)
+        details+=_typical_details(raw,wall,panels,fix,cursor)
         for p in panels:
             x,y,X,Y=p['bbox_mm']
             rows.append(dict(panel_id=p['id'],wall_id=wall['id'],material=wall['material_code'],
@@ -282,6 +283,53 @@ def _crown_details(raw,wall,panels,fix,cursor):
         holds=['FIXING_CONNECTION_DESIGN_PENDING','STRUCTURAL_REVIEW_PENDING','EDGE_AND_GROOVE_DESIGN_PENDING'])]
 
 
+TYPICAL_REQUIRED={'TYPICAL_VERTICAL':('horizontal_joint_mm',),'TYPICAL_HORIZONTAL':('vertical_joint_mm','channel_edge_offset_mm')}
+
+
+def _typical_details(raw,wall,panels,fix,cursor):
+    """Typical vertical and horizontal section of the plain wall. Panel module = the wall's most
+    common engine panel; joints and channel edge offset from verified wall.typical_sections.
+    With kerf_mm > 0 the engine already insets panels by the joint, so the kerf must equal the
+    joint; with kerf 0 the stone is the module less the joint."""
+    ts=wall.get('typical_sections')
+    if ts is None:return []
+    if not isinstance(ts,dict):raise ValueError('typical_sections must be an object')
+    from collections import Counter
+    sizes=Counter((round(p['bbox_mm'][2]-p['bbox_mm'][0],1),round(p['bbox_mm'][3]-p['bbox_mm'][1],1)) for p in panels)
+    (mw,mh),_=sizes.most_common(1)[0]
+    kerf=wall.get('kerf_mm',0) or 0
+    out=[]
+    for side,needed in TYPICAL_REQUIRED.items():
+        values,missing=_fixing_values(fix)
+        for f in needed:
+            if _usable(f,ts.get(f)) and ts[f]['value']>0:values[f]=ts[f]['value']
+            else:missing.append('typical_sections.'+f)
+        if not _usable('waterproofing',ts.get('waterproofing')):missing.append('typical_sections.waterproofing')
+        if wall['fixing_system']!='U_CHANNEL':missing.append('SYSTEM_DETAIL_NOT_IMPLEMENTED')
+        jf=needed[0];module=mh if side=='TYPICAL_VERTICAL' else mw
+        if jf in values:
+            if kerf>0 and abs(kerf-values[jf])>1e-6:missing.append('JOINT_KERF_CONFLICT')
+            stone=module if kerf>0 else module-values[jf]
+            if stone<=0:missing.append('JOINT_PANEL_CONFLICT')
+            values['module_mm']=module;values['stone_size_mm']=stone
+            if 'channel_edge_offset_mm' in values and 'channel_width_mm' in values:
+                off=values['channel_edge_offset_mm']
+                if off<=values['channel_width_mm']/2 or off>=stone/2:missing.append('CHANNEL_OFFSET_CONFLICT')
+        token=hashlib.sha256((raw['id']+'\0'+wall['id']+'\0'+side).encode()).hexdigest()[:12].upper()
+        ids=[p['id'] for p in panels if (round(p['bbox_mm'][2]-p['bbox_mm'][0],1),round(p['bbox_mm'][3]-p['bbox_mm'][1],1))==(mw,mh)]
+        srcs={'typical_sections.'+f:ts[f]['source'] for f in ts if _usable(f,ts.get(f))}
+        srcs.update({'installation.'+f:fix[f]['source'] for f in (*FIXING_FIELDS,*OPTIONAL_FIXING_FIELDS) if _usable(f,fix.get(f))})
+        srcs['panel module']='GRES panelization (most common panel of the wall)'
+        out.append(dict(id='D-'+token,wall_id=wall['id'],opening_id='TYPICAL',side=side,
+            missing=sorted(set(missing)),status='RFI_REQUIRED' if missing else 'COORDINATION_DRAFT',
+            values=values,stone_thickness_mm=wall['stone_thickness_mm'],
+            point_mm=(cursor+wall['width']*(.35 if side=='TYPICAL_VERTICAL' else .65),wall['height']/2),panel_ids=ids,
+            opening_kind='WALL',substrate=wall.get('substrate'),
+            specs={'waterproofing':ts['waterproofing']['value']} if _usable('waterproofing',ts.get('waterproofing')) else {},
+            sources=srcs,holds=['FIXING_CONNECTION_DESIGN_PENDING','STRUCTURAL_REVIEW_PENDING','EDGE_AND_GROOVE_DESIGN_PENDING']))
+    return out
+
+
 CORNER_JOINTS={'45_DEGREE_MITRE':'45 DEGREE MITRE','5MM_THEN_45_BIRDS_MOUTH':"5 MM THEN 45 DEGREE BIRD'S MOUTH"}
 INTERNAL_JOINTS={'45_DEGREE_MITRE':'45 DEGREE MITRE','BUTT_JOINT':'BUTT JOINT'}
 BIRDS_MOUTH_NOSE_MM=5
@@ -383,7 +431,8 @@ TITLES={'JAMB_LEFT':'SECTION: TYPICAL {k} JAMB DETAIL (LEFT)','JAMB_RIGHT':'SECT
         'HEAD':'SECTION: TYPICAL {k} HEAD DETAIL','SILL':'SECTION: TYPICAL WINDOW SILL DETAIL',
         'THRESHOLD':'SECTION: TYPICAL DOOR THRESHOLD DETAIL','BASE':'SECTION: TYPICAL BASE DETAIL',
         'WALL_CORNER':'SECTION: TYPICAL WALL CORNER DETAIL','WALL_BASE':'SECTION: TYPICAL WALL BASE DETAIL',
-        'WALL_CROWN':'SECTION: TYPICAL CROWN DETAIL'}
+        'WALL_CROWN':'SECTION: TYPICAL CROWN DETAIL','TYPICAL_VERTICAL':'SECTION: TYPICAL VERTICAL SECTION',
+        'TYPICAL_HORIZONTAL':'SECTION: TYPICAL HORIZONTAL SECTION'}
 
 
 def section_title(d):
@@ -551,6 +600,87 @@ def draw_internal_corner(block,d):
     for n,(target,text) in enumerate(sorted(labels,key=lambda l:-l[0][1])):
         _label(block,target,text,(lx,top-n*step),height=LABEL_H*K,right=True)
     _label(block,corner,'CORNER JOINT: '+corner_joint_text(d),(-T-40,-L-140),height=LABEL_H*K,right=True)
+    _title_bubble(block,d,K)
+
+
+def draw_typical(block,d):
+    """Typical plain-wall section. Drawn as a plan (horizontal section): substrate face y=0,
+    stone in front (y<0), panels along x. The vertical section is the same build-up turned
+    upright, with the fixing at each panel bottom (support) and top (restraint)."""
+    from ezdxf.math import Matrix44
+    v=d['values'];t=d['stone_thickness_mm'];cav=v['cavity_mm'];clr=v['channel_clearance_mm']
+    cw=v['channel_width_mm'];cd=v['channel_depth_mm'];ins=v.get('insulation_mm')
+    vert=d['side']=='TYPICAL_VERTICAL';T=cav+t
+    j=v['horizontal_joint_mm'] if vert else v['vertical_joint_mm']
+    S=v['stone_size_mm'];nb=max(120,S*.3);K=2.0 if vert else 1.6;k=1.8   # nb: neighbour panels shown cropped
+    x0,x1=-j-nb,S+j+nb
+    n_start=len(block)
+    sub=[(x0-40,0),(x1+40,0),(x1+40,150),(x0-40,150)]
+    block.add_lwpolyline(sub,close=True,dxfattribs={'layer':'GR-SECTION-SUBSTRATE'});_fill(block,sub,'GR-SECTION-SUBSTRATE',8,'ANSI31',4)
+    block.add_line((x0-40,-1),(x1+40,-1),dxfattribs={'layer':'GR-SECTION-WATERPROOF'})
+    for a,b in ((x0,-j),(0,S),(S+j,x1)):
+        st=[(a,-T),(b,-T),(b,-cav),(a,-cav)]
+        block.add_lwpolyline(st,close=True,dxfattribs={'layer':'GR-SECTION-STONE'});_fill(block,st,'GR-SECTION-STONE',30)
+    for x in (x0,x1):block.add_line((x,-T-10),(x,-cav+10),dxfattribs={'layer':'GR-SECTION-BREAK'})
+    targets={}
+    if vert:
+        # channel seen from the side: continuous along the height, open towards the stone
+        yo,yw=-(cav-clr),-(cav-clr-cd)
+        for y in (yo,yw):block.add_line((x0,y),(x1,y),dxfattribs={'layer':'GR-SECTION-CHANNEL'})
+        block.add_line((x0,yw+v['channel_gauge_mm']),(x1,yw+v['channel_gauge_mm']),dxfattribs={'layer':'GR-SECTION-CHANNEL'})
+        targets['channel']=(S*.5,(yo+yw)/2)
+        for name,xf in (('support',S*.12),('restraint',S*.88)):   # symbolic positions, not dimensioned
+            nut=[(xf-cw/4,yo),(xf+cw/4,yo),(xf+cw/4,yo-12),(xf-cw/4,yo-12)]
+            block.add_lwpolyline(nut,close=True,dxfattribs={'layer':'GR-SECTION-FIXING'})
+            block.add_line((xf,yo-12),(xf,-cav-t*.5),dxfattribs={'layer':'GR-SECTION-FIXING'})
+            block.add_line((xf,yw),(xf,60),dxfattribs={'layer':'GR-SECTION-FIXING'})
+            targets[name]=(xf,yo-6)
+    else:
+        mirror=Matrix44.scale(1,-1,1);off=v['channel_edge_offset_mm']
+        for n,cx in enumerate((off,S-off)):
+            n0=len(block);ch,nut=_channel(block,cx,cav-clr,cav-clr-cd,v,bolt_to=-60);_transform_new(block,n0,mirror)
+            if n==0:targets['channel']=(ch[0],-ch[1]);targets['nut']=(nut[0],-nut[1])
+    if ins:
+        cuts=sorted([(a,b) for a,b in ((off-cw/2-4,off+cw/2+4),(S-off-cw/2-4,S-off+cw/2+4))]) if not vert else []
+        pts=[x0];[pts.extend(c) for c in cuts];pts.append(x1)
+        for a,b in zip(pts[::2],pts[1::2]):
+            band=[(a,-1),(b,-1),(b,-1-ins),(a,-1-ins)]
+            block.add_lwpolyline(band,close=True,dxfattribs={'layer':'GR-SECTION-INSULATION'});_fill(block,band,'GR-SECTION-INSULATION',51)
+    dims=[((0,-T),(S,-T),(0,-T-90)),((-j,-T),(0,-T),(0,-T-50)),
+          ((x1-30,-T),(x1-30,-cav),(x1+130,0),90),((x1-30,-cav),(x1-30,0),(x1+70,0),90)]
+    if not vert:dims.append(((0,-T),(v['channel_edge_offset_mm'],-T),(0,-T-50)))
+    labels=[((S*.3,75),'SUBSTRATE: '+str(d.get('substrate') or 'PER PROJECT')),
+            ((S*.42,-1),'WATERPROOFING: '+d.get('specs',{}).get('waterproofing','RFI')),
+            ((S*.65,-cav-t/2),f"STONE CLADDING {t:g} MM"),
+            ((-j/2,-cav-t/2),f"{'HORIZONTAL' if vert else 'VERTICAL'} JOINT {j:g} MM")]
+    if vert:
+        labels+=[(targets['channel'],f"U-CHANNEL {cw:g} x {cd:g} x {v['channel_gauge_mm']:g} (CONTINUOUS)"),
+                 (targets['support'],'FIXING AT PANEL BOTTOM: SUPPORT - DESIGN PENDING'),
+                 (targets['restraint'],'FIXING AT PANEL TOP: RESTRAINT - DESIGN PENDING')]
+    else:
+        labels+=[(targets['channel'],f"U-CHANNEL {cw:g} x {cd:g} x {v['channel_gauge_mm']:g}"),
+                 (targets['nut'],'SPRING NUT + BOLT - DESIGN PENDING')]
+    if ins:labels.append(((S*.2,-1-ins/2),f"ROCKWOOL {ins:g} MM"))
+    if vert:
+        # turn the plan upright: x (along the wall) becomes height, y (depth) becomes x
+        rot=Matrix44.z_rotate(math.pi/2)
+        _transform_new(block,n_start,rot)
+        R=lambda p:(-p[1],p[0])
+        for p1,p2,base,*ang in dims:
+            if ang:_dim(block,R(p1),R(p2),R(base),0,k=k)
+            else:_dim(block,R(p1),R(p2),R(base),90,k=k)
+        labels=[(R(p),txt) for p,txt in labels]
+        ys=[p[1] for p,_ in labels];top,bottom=max(ys)+40,min(ys)-40
+        step=(top-bottom)/max(len(labels)-1,1);lx=T+260
+        for n,(target,text) in enumerate(sorted(labels,key=lambda l:-l[0][1])):
+            _label(block,target,text,(lx,top-n*step),height=LABEL_H*K)
+    else:
+        for p1,p2,base,*ang in dims:_dim(block,p1,p2,base,*ang,k=k)
+        # labels stacked on the right, ordered by target height then x, so leaders do not cross
+        labels.sort(key=lambda l:(-l[0][1],-l[0][0]))
+        top,bottom=150,-T-160;step=(top-bottom)/max(len(labels)-1,1);lx=x1+260
+        for n,(target,text) in enumerate(labels):
+            _label(block,target,text,(lx,top-n*step),height=LABEL_H*K)
     _title_bubble(block,d,K)
 
 
@@ -872,7 +1002,7 @@ def annotate_package(doc, package):
         if d['missing']:
             sheet.add_mtext('RFI - GEOMETRY WITHHELD\\P'+', '.join(d['missing']),dxfattribs={'insert':(x+5,y+H-22),'width':380,'char_height':2.5,'layer':'GR-SECTION-RFI'})
         else:
-            block=doc.blocks.new(d['id']);{'WALL_CORNER':draw_corner,'WALL_BASE':draw_base,'WALL_CROWN':draw_crown}.get(d['side'],draw_section)(block,d)
+            block=doc.blocks.new(d['id']);{'WALL_CORNER':draw_corner,'WALL_BASE':draw_base,'WALL_CROWN':draw_crown,'TYPICAL_VERTICAL':draw_typical,'TYPICAL_HORIZONTAL':draw_typical}.get(d['side'],draw_section)(block,d)
             bounds=_plot_extents(block);width=bounds.size.x;height=bounds.size.y;scale=min(290/width,98/height)
             sheet.add_blockref(block.name,(x+4-bounds.extmin.x*scale,y+13-bounds.extmin.y*scale),dxfattribs={'xscale':scale,'yscale':scale})
             m.add_blockref(block.name,((i%4)*1500,-4000-(i//4)*1500))
@@ -885,6 +1015,10 @@ def annotate_package(doc, package):
                 summary=[f"Stone: {d['stone_thickness_mm']:g} mm",f"Crown height: {v['crown_height_mm']:g} mm",f"Projection top / bottom: {v['top_projection_mm']:g} / {v['bottom_projection_mm']:g} mm",f"Cavity: {v['cavity_mm']:g} mm",f"U frame: {v['channel_width_mm']:g} x {v['channel_depth_mm']:g} x {v['channel_gauge_mm']:g}"]
                 if 'face_split_mm' in v:summary.append(f"Face split: {v['face_split_mm']:g} + joint {v['face_joint_mm']:g} mm")
                 if 'groove_width_mm' in v:summary.append(f"Groove: {v['groove_width_mm']:g} x {v['groove_depth_mm']:g} mm")
+            elif d['side'].startswith('TYPICAL_'):
+                jf='horizontal_joint_mm' if d['side']=='TYPICAL_VERTICAL' else 'vertical_joint_mm'
+                summary=[f"Stone: {d['stone_thickness_mm']:g} mm",f"Panel module: {v['module_mm']:g} mm",f"Stone size: {v['stone_size_mm']:g} mm",f"Joint: {v[jf]:g} mm",f"Cavity: {v['cavity_mm']:g} mm",f"U: {v['channel_width_mm']:g} x {v['channel_depth_mm']:g} x {v['channel_gauge_mm']:g}"]
+                if 'channel_edge_offset_mm' in v:summary.append(f"Channel from panel edge: {v['channel_edge_offset_mm']:g} mm")
             elif d['side']=='WALL_CORNER':
                 summary=[f"Stone: {d['stone_thickness_mm']:g} mm",f"Cavity: {v['cavity_mm']:g} mm",f"U: {v['channel_width_mm']:g} x {v['channel_depth_mm']:g} x {v['channel_gauge_mm']:g}",f"Corner: {d['corner_kind']} {d['corner_position']}",'Joint: '+corner_joint_text(d)]
             else:
