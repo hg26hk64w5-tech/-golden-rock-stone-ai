@@ -1,5 +1,19 @@
 # Golden Rock Stone AI v1.6
 
+## Reference-video knowledge (v1.8)
+
+The lessons taken from the eight reference videos (ventilated facade brackets and anchors,
+mechanical fixing, groove and anchor practice, loads and restraint, steel frame take-off,
+stone paving, shop-drawing workflow) are in `gres_engine/video_knowledge/videos.json`: each
+lesson has its English and Arabic text and the video + timestamps it comes from.
+`gres_engine/video_knowledge/__init__.py` makes them executable for the digital engineer:
+
+- `search(question)` (Arabic or English) and `explain(lesson, 'ar'|'en')` answer from the lessons with a link to the exact moment of the video.
+- Checks with cited findings (BLOCK / WARN / INFO): `review_fixing_method`, `review_stone_edge`, `review_supports` (support below + restraint above for every stone), `review_pinned_stone`, `review_rail_system`, `review_paving`, `check_sequence`.
+- `steel_frame_takeoff()`: frame on an elevation at the panel module, no members through openings, piece-by-piece lengths, steel weight and stone face area; `member_insertion_offset()`.
+- `installation_sequence()`, `inspection_form()` (bilingual checklist).
+- `DigitalEngineer.review(raw)` runs on every `generate()`; the result carries `engineer_review`, and a BLOCK finding adds `ENGINEER_REVIEW_BLOCK` to the blockers. Site-practice figures only flag values for review; they never replace project data.
+
 ## Drawing methods database (v1.7)
 
 The house drawing method is now data, not prose: `gres_engine/drawing_methods/methods.json`

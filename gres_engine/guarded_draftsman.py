@@ -112,14 +112,18 @@ def generate(raw, approval_lookup, output_dir, language='en'):
         with target.open('xb') as published:
             published.write(candidate.read_bytes())
     from operator_messages import describe
+    # Lessons from the reference videos (video_knowledge/videos.json), each finding cited.
+    from video_knowledge import review as engineer_review_of
+    engineer_review=engineer_review_of(raw)
     return dict(status='QA_FAILED' if audit.errors or audit.fixes else 'CAD_GENERATED',
         message=describe('CAD_GENERATED',language),interface_language=language,cad_language='en',
         engine_version='2.93',geometry_qa=geometry_qa,coordination=coordination,
-        detail_package=detail_package,method_audit=method_audit,
+        detail_package=detail_package,method_audit=method_audit,engineer_review=engineer_review,
         dxf=str(target),audit_errors=len(audit.errors),audit_fixes=len(audit.fixes),
         layouts={l.name:len(l) for l in doc.layouts},
         release_ready=False,blockers=['PLAN_RECONSTRUCTION_PENDING','DETAILS_NOT_PROJECT_APPROVED',
         'VISUAL_QA_PENDING','AUTOCAD_ACCEPTANCE_PENDING'] +
         (['INTERFACE_DATA_MISSING'] if coordination['open_count'] else []) +
-        (['SECTION_DETAILS_PENDING'] if coordination['section_rfi_count'] else []),
+        (['SECTION_DETAILS_PENDING'] if coordination['section_rfi_count'] else []) +
+        (['ENGINEER_REVIEW_BLOCK'] if engineer_review['blocked'] else []),
         approval_id=raw['approval_id'])
