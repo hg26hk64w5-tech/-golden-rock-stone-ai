@@ -104,6 +104,7 @@ class GresWall(Strict):
     movement_joints: Optional[List[Dict[str, Any]]] = None
     edge_fixing: Optional[Dict[str, Any]] = None
     fire_stops: Optional[List[Dict[str, Any]]] = None
+    junctions: Optional[List[Dict[str, Any]]] = None
     stone_density_kg_m3: Optional[Dict[str, Any]] = None
     geometry_source: Optional[str] = Field(default=None, max_length=600)
 

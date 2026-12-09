@@ -51,6 +51,11 @@ reference videos and supplier set: `WEAKNESSES_REVIEW_AR.md`.
   stone, channel passing through (sealed). Warning `FIRE_STOP_MISSING_AT_LEVEL` for any project
   level inside a wall without a fire stop. Dimension texts are now written explicitly (ezdxf
   had rounded 1.5 to 2).
+- **Stone to glass / metal junction**: `wall.junctions[] = {id, orientation, adjacent_kind
+  GLASS|METAL, position_mm, joint_mm, backer_rod_mm, sealant_depth_mm, adjacent_thickness_mm,
+  adjacent_face_offset_mm, adjacent, sealant, waterproofing}`. Must lie on the edge of the stone
+  field (stone one side only); sealant and backer rod must fit where both faces exist; adjacent
+  system on its own support, either panel replaceable without removing the other.
 - **Reference-video rules as code** (`gres_engine/facade_rules.py`): 23 rules citing video and
   time. Non-blocking warnings in `facade_review.warnings` (base / top closure missing, stone
   < 25 mm, panels > 800 mm wide or > 1 m2); weights per panel / stone type / total only from a

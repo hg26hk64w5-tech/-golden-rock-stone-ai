@@ -87,6 +87,7 @@ def compile_package(raw, pkg):
         details+=_typical_details(raw,wall,panels,fix,cursor)
         details+=_movement_joint_details(raw,wall,panels,fix,cursor)
         details+=_fire_stop_details(raw,wall,panels,fix,cursor)
+        details+=_junction_details(raw,wall,panels,fix,cursor)
         for p in panels:
             x,y,X,Y=p['bbox_mm']
             rows.append(dict(panel_id=p['id'],wall_id=wall['id'],material=wall['material_code'],
@@ -368,6 +369,64 @@ def _typical_details(raw,wall,panels,fix,cursor):
     return out
 
 
+JN_REQUIRED=('position_mm','joint_mm','backer_rod_mm','sealant_depth_mm','adjacent_thickness_mm','adjacent_face_offset_mm')
+
+
+def _junction_bond(v,t):
+    """Depth range (from the stone face) where both faces exist for the sealant to bond to."""
+    T=v['cavity_mm']+t;of=v['adjacent_face_offset_mm']
+    start=-T+max(of,0);end=min(-v['cavity_mm'],-T+of+v['adjacent_thickness_mm'])
+    return start,end
+
+
+def _junction_details(raw,wall,panels,fix,cursor):
+    """Stone to glass/metal junction at the edge of the stone field: sealant joint, each side
+    supported by its own system, either panel replaceable without removing the other."""
+    jns=wall.get('junctions',[])
+    if not isinstance(jns,list):raise ValueError('junctions must be a list')
+    out=[];tol=wall.get('kerf_mm',0)/2+.01;t=wall['stone_thickness_mm']
+    for jn in jns:
+        if (not isinstance(jn,dict) or not jn.get('id') or jn.get('orientation') not in ('VERTICAL','HORIZONTAL')
+                or jn.get('adjacent_kind') not in ('GLASS','METAL')):
+            raise ValueError('Each junction needs id, orientation VERTICAL|HORIZONTAL and adjacent_kind GLASS|METAL')
+        vert=jn['orientation']=='VERTICAL'
+        values,missing=_fixing_values(fix)
+        for f in JN_REQUIRED:
+            if _usable(f,jn.get(f)) and (jn[f]['value']>0 or f in ('position_mm','adjacent_face_offset_mm')):values[f]=jn[f]['value']
+            else:missing.append('junction.'+f)
+        specs={}
+        for f in ('adjacent','sealant','waterproofing'):
+            if _usable(f,jn.get(f)):specs[f]=jn[f]['value']
+            else:missing.append('junction.'+f)
+        if wall['fixing_system']!='U_CHANNEL':missing.append('SYSTEM_DETAIL_NOT_IMPLEMENTED')
+        side=None;ids=[]
+        if 'position_mm' in values:
+            pos=values['position_mm'];lo,hi=(0,2) if vert else (1,3)
+            before=[p['id'] for p in panels if abs(p['bbox_mm'][hi]-pos)<=tol]
+            after=[p['id'] for p in panels if abs(p['bbox_mm'][lo]-pos)<=tol]
+            if before and after:missing.append('JUNCTION_INSIDE_STONE_FIELD')
+            elif not before and not after:missing.append('JUNCTION_NOT_AT_STONE_EDGE')
+            else:side='BEFORE' if before else 'AFTER';ids=before or after
+        if all(f in values for f in ('joint_mm','backer_rod_mm')) and values['backer_rod_mm']<=values['joint_mm']:
+            missing.append('BACKER_ROD_TOO_SMALL')
+        if all(f in values for f in JN_REQUIRED) and 'cavity_mm' in values:
+            a,b=_junction_bond(values,t)
+            if a+values['sealant_depth_mm']>b:missing.append('JUNCTION_FACE_OFFSET_CONFLICT')
+            elif a+values['sealant_depth_mm']+values['backer_rod_mm']>b:missing.append('BACKER_ROD_DEPTH_CONFLICT')
+        token=hashlib.sha256((raw['id']+'\0'+wall['id']+'\0'+jn['id']+'\0SYSTEM_JUNCTION').encode()).hexdigest()[:12].upper()
+        pos=values.get('position_mm',0)
+        pt=(cursor+pos,wall['height']/2) if vert else (cursor+wall['width']/2,pos)
+        srcs={'junction.'+f:jn[f]['source'] for f in jn if f not in ('id','orientation','adjacent_kind') and _usable(f,jn.get(f))}
+        srcs.update({'installation.'+f:fix[f]['source'] for f in (*FIXING_FIELDS,*OPTIONAL_FIXING_FIELDS) if _usable(f,fix.get(f))})
+        out.append(dict(id='D-'+token,wall_id=wall['id'],opening_id=jn['id'],side='SYSTEM_JUNCTION',
+            joint_orientation=jn['orientation'],adjacent_kind=jn['adjacent_kind'],stone_side=side,
+            missing=sorted(set(missing)),status='RFI_REQUIRED' if missing else 'COORDINATION_DRAFT',
+            values=values,stone_thickness_mm=t,point_mm=pt,panel_ids=ids,opening_kind='WALL',
+            substrate=wall.get('substrate'),specs=specs,sources=srcs,
+            holds=['ADJACENT_SYSTEM_COORDINATION_PENDING','FIXING_CONNECTION_DESIGN_PENDING','STRUCTURAL_REVIEW_PENDING']))
+    return out
+
+
 FS_REQUIRED=('level_mm','slab_depth_mm','firestop_depth_mm','closure_thickness_mm')
 FS_SPECS=('firestop','closure','sealant','waterproofing')
 
@@ -563,6 +622,7 @@ TITLES={'JAMB_LEFT':'SECTION: TYPICAL {k} JAMB DETAIL (LEFT)','JAMB_RIGHT':'SECT
 
 def section_title(d):
     if d['side']=='WALL_CROWN' and d.get('crown_kind')=='BALUSTRADE':return 'SECTION: ROOF AT BALUSTRADE CROWN DETAIL'
+    if d['side']=='SYSTEM_JUNCTION':return f"SECTION: TYPICAL STONE TO {d['adjacent_kind']} JUNCTION ({d['joint_orientation']})"
     if d['side']=='MOVEMENT_JOINT':return f"SECTION: TYPICAL {d['joint_orientation']} MOVEMENT JOINT"
     if d['side']=='WALL_CORNER' and d.get('corner_kind')=='INTERNAL':return 'SECTION: TYPICAL INTERNAL WALL CORNER DETAIL'
     return TITLES[d['side']].format(k=d.get('opening_kind','OPENING'))
@@ -994,6 +1054,62 @@ def draw_fire_stop(block,d):
     _title_bubble(block,d,K)
 
 
+def draw_junction(block,d):
+    """Plan through a vertical junction (a horizontal one is turned upright): stone on one side
+    with its channel, the adjacent system by others on the other at its face offset, sealant and
+    backer rod between the two faces, nothing crossing the joint."""
+    from ezdxf.math import Matrix44
+    v=d['values'];t=d['stone_thickness_mm'];cav=v['cavity_mm'];clr=v['channel_clearance_mm']
+    cw=v['channel_width_mm'];cd=v['channel_depth_mm'];T=cav+t
+    j=v['joint_mm'];rod=v['backer_rod_mm'];sd=v['sealant_depth_mm'];of=v['adjacent_face_offset_mm'];at=v['adjacent_thickness_mm']
+    vert=d['joint_orientation']=='VERTICAL';W=max(170,cw*4.2);K=1.6 if vert else 2.0;k=1.6
+    n_start=len(block)
+    sub=[(-W-40,0),(W+40,0),(W+40,150),(-W-40,150)]
+    block.add_lwpolyline(sub,close=True,dxfattribs={'layer':'GR-SECTION-SUBSTRATE'});_fill(block,sub,'GR-SECTION-SUBSTRATE',8,'ANSI31',4)
+    block.add_line((-W-40,-1),(W+40,-1),dxfattribs={'layer':'GR-SECTION-WATERPROOF'})
+    st=[(-W,-T),(-j/2,-T),(-j/2,-cav),(-W,-cav)]
+    block.add_lwpolyline(st,close=True,dxfattribs={'layer':'GR-SECTION-STONE'});_fill(block,st,'GR-SECTION-STONE',30)
+    adj=[(j/2,-T+of),(W,-T+of),(W,-T+of+at),(j/2,-T+of+at)]
+    block.add_lwpolyline(adj,close=True,dxfattribs={'layer':'GR-SECTION-FRAME'});_fill(block,adj,'GR-SECTION-FRAME',3,'ANSI37',1.5)
+    for x in (-W,W):block.add_line((x,-T-10),(x,-cav+10),dxfattribs={'layer':'GR-SECTION-BREAK'})
+    a,_=_junction_bond(v,t)
+    seal=[(-j/2,a),(j/2,a),(j/2,a+sd),(-j/2,a+sd)]
+    block.add_lwpolyline(seal,close=True,dxfattribs={'layer':'GR-SECTION-SEALANT'});_fill(block,seal,'GR-SECTION-SEALANT',6)
+    rc=(0,a+sd+rod/2);block.add_circle(rc,rod/2,dxfattribs={'layer':'GR-SECTION-SEALANT'})
+    n0=len(block);ch,nut=_channel(block,-W*.6,cav-clr,cav-clr-cd,v,bolt_to=-60);_transform_new(block,n0,Matrix44.scale(1,-1,1))
+    ch=(ch[0],-ch[1]);nut=(nut[0],-nut[1])
+    dims=[((-j/2,-T),(j/2,-T),(0,-T-60)),((-j/2-2,a),(-j/2-2,a+sd),(-W*.3,0),90),
+          ((W-20,-T),(W-20,-T+of),(W+60,0),90),
+          ((-W+20,-T),(-W+20,-cav),(-W-60,0),90),((-W+20,-cav),(-W+20,0),(-W-30,0),90)]
+    labels=[((-W*.3,75),'SUBSTRATE: '+str(d.get('substrate') or 'PER PROJECT')),
+            ((W*.85,-1),'WATERPROOFING: '+d['specs']['waterproofing']),
+            (ch,f"U-CHANNEL {cw:g} x {cd:g} x {v['channel_gauge_mm']:g} (STONE SIDE ONLY)"),
+            (nut,'SPRING NUT + BOLT - DESIGN PENDING'),
+            ((W*.6,-T+of+at*.6),f"{d['adjacent_kind']}: {d['specs']['adjacent']} - OWN SUPPORT"),
+            ((0,a+sd+rod),'EITHER PANEL REPLACEABLE WITHOUT REMOVING THE OTHER'),
+            (rc,f"BACKER ROD {rod:g} MM"),
+            ((0,a+sd/2),'SEALANT: '+d['specs']['sealant']),
+            ((-W*.5,-cav-t/2),f"STONE CLADDING {t:g} MM")]
+    flip=d['stone_side']=='AFTER'
+    if flip:_transform_new(block,n_start,Matrix44.scale(-1,1,1))
+    F=(lambda p:(-p[0],p[1])) if flip else (lambda p:p)
+    dims=[(F(p1),F(p2),F(b),*an) for p1,p2,b,*an in dims];labels=[(F(p),x) for p,x in labels]
+    if not vert:
+        _transform_new(block,n_start,Matrix44.z_rotate(math.pi/2))
+        R=lambda p:(-p[1],p[0])
+        for p1,p2,base,*ang in dims:_dim(block,R(p1),R(p2),R(base),0 if ang else 90,k=k)
+        labels=[(R(p),txt) for p,txt in labels];lx=T+260
+    else:
+        for p1,p2,base,*ang in dims:_dim(block,p1,p2,base,*ang,k=k)
+        lx=W+300
+    labels.sort(key=lambda l:(-l[0][1],-l[0][0]))
+    ys=[p[1] for p,_ in labels];top,bottom=max(ys)+40,min(ys)-60
+    step=(top-bottom)/max(len(labels)-1,1)
+    for n,(target,text) in enumerate(labels):
+        _label(block,target,text,(lx,top-n*step),height=LABEL_H*K)
+    _title_bubble(block,d,K)
+
+
 def draw_base(block,d):
     """Vertical section at the wall base. Stone outer face on x=0, substrate face on x=sx,
     finished ground on y=0. Shown heights above the first course are graphic only."""
@@ -1313,7 +1429,7 @@ def annotate_package(doc, package):
         if d['missing']:
             sheet.add_mtext('RFI - GEOMETRY WITHHELD\\P'+', '.join(d['missing']),dxfattribs={'insert':(x+5,y+H-22),'width':380,'char_height':2.5,'layer':'GR-SECTION-RFI'})
         else:
-            block=doc.blocks.new(d['id']);{'WALL_CORNER':draw_corner,'WALL_BASE':draw_base,'WALL_CROWN':draw_crown,'TYPICAL_VERTICAL':draw_typical,'TYPICAL_HORIZONTAL':draw_typical,'MOVEMENT_JOINT':draw_movement_joint,'EDGE_FIXING':draw_edge_fixing,'FIRE_STOP':draw_fire_stop}.get(d['side'],draw_section)(block,d)
+            block=doc.blocks.new(d['id']);{'WALL_CORNER':draw_corner,'WALL_BASE':draw_base,'WALL_CROWN':draw_crown,'TYPICAL_VERTICAL':draw_typical,'TYPICAL_HORIZONTAL':draw_typical,'MOVEMENT_JOINT':draw_movement_joint,'EDGE_FIXING':draw_edge_fixing,'FIRE_STOP':draw_fire_stop,'SYSTEM_JUNCTION':draw_junction}.get(d['side'],draw_section)(block,d)
             bounds=_plot_extents(block);width=bounds.size.x;height=bounds.size.y;scale=min(290/width,98/height)
             sheet.add_blockref(block.name,(x+4-bounds.extmin.x*scale,y+13-bounds.extmin.y*scale),dxfattribs={'xscale':scale,'yscale':scale})
             m.add_blockref(block.name,((i%4)*1500,-4000-(i//4)*1500))
@@ -1326,6 +1442,8 @@ def annotate_package(doc, package):
                 summary=[f"Stone: {d['stone_thickness_mm']:g} mm",f"Crown height: {v['crown_height_mm']:g} mm",f"Projection top / bottom: {v['top_projection_mm']:g} / {v['bottom_projection_mm']:g} mm",f"Cavity: {v['cavity_mm']:g} mm",f"U frame: {v['channel_width_mm']:g} x {v['channel_depth_mm']:g} x {v['channel_gauge_mm']:g}"]
                 if 'face_split_mm' in v:summary.append(f"Face split: {v['face_split_mm']:g} + joint {v['face_joint_mm']:g} mm")
                 if 'groove_width_mm' in v:summary.append(f"Groove: {v['groove_width_mm']:g} x {v['groove_depth_mm']:g} mm")
+            elif d['side']=='SYSTEM_JUNCTION':
+                summary=[f"Stone: {d['stone_thickness_mm']:g} mm",f"Joint: {v['joint_mm']:g} mm",f"Sealant depth: {v['sealant_depth_mm']:g} mm",f"Backer rod: {v['backer_rod_mm']:g} mm",f"{d['adjacent_kind'].title()} face offset: {v['adjacent_face_offset_mm']:g} mm",f"Cavity: {v['cavity_mm']:g} mm"]
             elif d['side']=='FIRE_STOP':
                 summary=[f"Slab level: +{v['level_mm']:g} mm",f"Slab edge depth: {v['slab_depth_mm']:g} mm",f"Fire stop depth: {v['firestop_depth_mm']:g} mm",f"Closure: {v['closure_thickness_mm']:g} mm",f"Cavity: {v['cavity_mm']:g} mm",f"Stone: {d['stone_thickness_mm']:g} mm"]
             elif d['side']=='EDGE_FIXING':
