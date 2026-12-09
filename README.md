@@ -45,6 +45,12 @@ reference videos and supplier set: `WEAKNESSES_REVIEW_AR.md`.
   `ANCHOR_CAPACITY_PENDING`. RFIs: blade wider than the groove or deeper than it
   (`ANCHOR_GROOVE_CONFLICT`), groove >= t/2 (`GROOVE_STONE_CONFLICT`), blade not passing the
   joint (`ANCHOR_JOINT_CONFLICT`). Warnings: groove < 15 mm deep, anchor < 3 mm.
+- **Fire stop at slab edge**: `wall.fire_stops[] = {id, level_mm, slab_depth_mm,
+  firestop_depth_mm, closure_thickness_mm, firestop, closure, sealant, waterproofing}`. Vertical
+  section: slab edge, rockwool fire stop across the cavity on its closure, fire sealant at the
+  stone, channel passing through (sealed). Warning `FIRE_STOP_MISSING_AT_LEVEL` for any project
+  level inside a wall without a fire stop. Dimension texts are now written explicitly (ezdxf
+  had rounded 1.5 to 2).
 - **Reference-video rules as code** (`gres_engine/facade_rules.py`): 23 rules citing video and
   time. Non-blocking warnings in `facade_review.warnings` (base / top closure missing, stone
   < 25 mm, panels > 800 mm wide or > 1 m2); weights per panel / stone type / total only from a

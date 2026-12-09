@@ -71,7 +71,7 @@ def add_section_rfis(register, detail_package):
     register['corner_rfis'] = []
     register['wall_rfis'] = []
     for detail in detail_package['details']:
-        if detail['status'] == 'RFI_REQUIRED' and detail['side'] in ('WALL_BASE', 'WALL_CROWN', 'TYPICAL_VERTICAL', 'TYPICAL_HORIZONTAL', 'MOVEMENT_JOINT', 'EDGE_FIXING'):
+        if detail['status'] == 'RFI_REQUIRED' and detail['side'] in ('WALL_BASE', 'WALL_CROWN', 'TYPICAL_VERTICAL', 'TYPICAL_HORIZONTAL', 'MOVEMENT_JOINT', 'EDGE_FIXING', 'FIRE_STOP'):
             register['wall_rfis'].append(dict(detail_id=detail['id'], wall_id=detail['wall_id'],
                 side=detail['side'], missing=list(detail['missing'])))
         elif detail['status'] == 'RFI_REQUIRED' and detail['side'] == 'WALL_CORNER':

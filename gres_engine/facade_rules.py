@@ -83,6 +83,8 @@ RULES = [
          'GROOVE_SHALLOWER_THAN_15MM: short-slot grooves are at least 15 mm deep in that practice; confirm with the engineer.'),
     Rule('C-ANCHOR-THICK', 'CHECK', 'CW_COURSE', 'ep. 11',
          'ANCHOR_THINNER_THAN_3MM: stainless anchors at least 3 mm (aluminium 4 mm) in that practice; confirm with the engineer.'),
+    Rule('C-FIRESTOP', 'CHECK', 'CW_COURSE', 'ep. 10-12',
+         'FIRE_STOP_MISSING_AT_LEVEL: a fire and smoke stop closes the cavity at every slab edge inside the facade.'),
     Rule('C-THIN', 'CHECK', 'CW_COURSE', 'ep. 10-11',
          'STONE_THINNER_THAN_25MM: external dry-fixed stone below 25 mm needs the engineer\'s explicit acceptance.'),
     Rule('C-WIDE', 'CHECK', 'CW_COURSE', 'ep. 12',
@@ -129,6 +131,12 @@ def review(raw, detail_package):
             warnings.append(_warn('C-TYPICAL', w['id']))
         if 'WALL_CROWN' not in have:
             warnings.append(_warn('C-TOP', w['id']))
+        stops = [f['level_mm']['value'] for f in w.get('fire_stops', []) if isinstance(f, dict)
+                 and isinstance(f.get('level_mm'), dict) and isinstance(f['level_mm'].get('value'), (int, float))]
+        for lv in raw.get('levels', []):
+            y = lv.get('y_mm') if isinstance(lv, dict) else None
+            if isinstance(y, (int, float)) and 0 < y < w.get('height', 0) and not any(abs(y - s) < 1 for s in stops):
+                warnings.append(_warn('C-FIRESTOP', w['id'], f"{lv.get('name', '')} +{y:g}"))
         ef = w.get('edge_fixing') if isinstance(w.get('edge_fixing'), dict) else {}
         num = lambda f: ef[f]['value'] if isinstance(ef.get(f), dict) and ef[f].get('verified') is True and isinstance(ef[f].get('value'), (int, float)) else None
         if num('groove_depth_mm') is not None and num('groove_depth_mm') < 15:

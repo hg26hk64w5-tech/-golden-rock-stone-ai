@@ -86,6 +86,7 @@ def compile_package(raw, pkg):
         details+=_crown_details(raw,wall,panels,fix,cursor)
         details+=_typical_details(raw,wall,panels,fix,cursor)
         details+=_movement_joint_details(raw,wall,panels,fix,cursor)
+        details+=_fire_stop_details(raw,wall,panels,fix,cursor)
         for p in panels:
             x,y,X,Y=p['bbox_mm']
             rows.append(dict(panel_id=p['id'],wall_id=wall['id'],material=wall['material_code'],
@@ -367,6 +368,42 @@ def _typical_details(raw,wall,panels,fix,cursor):
     return out
 
 
+FS_REQUIRED=('level_mm','slab_depth_mm','firestop_depth_mm','closure_thickness_mm')
+FS_SPECS=('firestop','closure','sealant','waterproofing')
+
+
+def _fire_stop_details(raw,wall,panels,fix,cursor):
+    """Fire and smoke stop closing the cavity at a slab edge (rockwool on a closure, sealed)."""
+    fss=wall.get('fire_stops',[])
+    if not isinstance(fss,list):raise ValueError('fire_stops must be a list')
+    out=[]
+    for fs in fss:
+        if not isinstance(fs,dict) or not fs.get('id'):raise ValueError('Each fire stop needs an id')
+        values,missing=_fixing_values(fix)
+        for f in FS_REQUIRED:
+            if _usable(f,fs.get(f)) and fs[f]['value']>0:values[f]=fs[f]['value']
+            else:missing.append('fire_stop.'+f)
+        specs={}
+        for f in FS_SPECS:
+            if _usable(f,fs.get(f)):specs[f]=fs[f]['value']
+            else:missing.append('fire_stop.'+f)
+        if wall['fixing_system']!='U_CHANNEL':missing.append('SYSTEM_DETAIL_NOT_IMPLEMENTED')
+        if 'level_mm' in values and not 0<values['level_mm']<=wall['height']:missing.append('FIRE_STOP_LEVEL_OUTSIDE_WALL')
+        if 'closure_thickness_mm' in values and 'firestop_depth_mm' in values and values['closure_thickness_mm']>=values['firestop_depth_mm']:
+            missing.append('CLOSURE_FIRESTOP_CONFLICT')
+        token=hashlib.sha256((raw['id']+'\0'+wall['id']+'\0'+fs['id']+'\0FIRE_STOP').encode()).hexdigest()[:12].upper()
+        lv=values.get('level_mm',0);tol=wall.get('kerf_mm',0)/2+.01
+        ids=[p['id'] for p in panels if p['bbox_mm'][1]-tol<=lv<=p['bbox_mm'][3]+tol]
+        srcs={'fire_stop.'+f:fs[f]['source'] for f in fs if f!='id' and _usable(f,fs.get(f))}
+        srcs.update({'installation.'+f:fix[f]['source'] for f in (*FIXING_FIELDS,*OPTIONAL_FIXING_FIELDS) if _usable(f,fix.get(f))})
+        out.append(dict(id='D-'+token,wall_id=wall['id'],opening_id=fs['id'],side='FIRE_STOP',
+            missing=sorted(set(missing)),status='RFI_REQUIRED' if missing else 'COORDINATION_DRAFT',
+            values=values,stone_thickness_mm=wall['stone_thickness_mm'],point_mm=(cursor+wall['width']*.2,lv),
+            panel_ids=ids,opening_kind='WALL',substrate=wall.get('substrate'),specs=specs,sources=srcs,
+            holds=['FIRE_ENGINEER_REVIEW_PENDING','FIXING_CONNECTION_DESIGN_PENDING','STRUCTURAL_REVIEW_PENDING']))
+    return out
+
+
 MJ_REQUIRED=('position_mm','joint_mm','backer_rod_mm','sealant_depth_mm')
 
 
@@ -480,8 +517,14 @@ def _rect(space,x,y,w,h,layer):
     space.add_lwpolyline([(x,y),(x+w,y),(x+w,y+h),(x,y+h)],close=True,dxfattribs={'layer':layer})
 
 
+def _dim_text(m):
+    """Dimension text written explicitly: ezdxf's own rounding turned 1.5 into 2 in these files."""
+    return f"{round(m,1):g}"
+
+
 def _dim(space,p1,p2,base,angle=0,k=1.0):
-    space.add_linear_dim(base=base,p1=p1,p2=p2,angle=angle,
+    a=math.radians(angle);m=abs((p2[0]-p1[0])*math.cos(a)+(p2[1]-p1[1])*math.sin(a))
+    space.add_linear_dim(base=base,p1=p1,p2=p2,angle=angle,text=_dim_text(m),
         override={'dimtxt':11*k,'dimasz':3*k,'dimexo':1,'dimexe':2,'dimdec':2,'dimtad':1},
         dxfattribs={'layer':'GR-SECTION-DIM'}).render()
 
@@ -514,7 +557,8 @@ TITLES={'JAMB_LEFT':'SECTION: TYPICAL {k} JAMB DETAIL (LEFT)','JAMB_RIGHT':'SECT
         'THRESHOLD':'SECTION: TYPICAL DOOR THRESHOLD DETAIL','BASE':'SECTION: TYPICAL BASE DETAIL',
         'WALL_CORNER':'SECTION: TYPICAL WALL CORNER DETAIL','WALL_BASE':'SECTION: TYPICAL WALL BASE DETAIL',
         'WALL_CROWN':'SECTION: TYPICAL CROWN DETAIL','TYPICAL_VERTICAL':'SECTION: TYPICAL VERTICAL SECTION',
-        'TYPICAL_HORIZONTAL':'SECTION: TYPICAL HORIZONTAL SECTION','EDGE_FIXING':'SECTION: TYPICAL STONE EDGE GROOVE AND ANCHOR (ENLARGED)'}
+        'TYPICAL_HORIZONTAL':'SECTION: TYPICAL HORIZONTAL SECTION','EDGE_FIXING':'SECTION: TYPICAL STONE EDGE GROOVE AND ANCHOR (ENLARGED)',
+        'FIRE_STOP':'SECTION: TYPICAL FIRE STOP AT SLAB EDGE'}
 
 
 def section_title(d):
@@ -899,6 +943,57 @@ def draw_edge_fixing(block,d):
     _title_bubble(block,d,0.45)
 
 
+def draw_fire_stop(block,d):
+    """Vertical section at a slab edge, drawn as a plan (x = height, slab top on x=0) and turned
+    upright: slab edge and substrate, waterproofing, rockwool fire stop across the cavity on its
+    closure sheet, fire sealant at the stone back, continuous channel passing through."""
+    from ezdxf.math import Matrix44
+    v=d['values'];t=d['stone_thickness_mm'];cav=v['cavity_mm'];clr=v['channel_clearance_mm']
+    cd=v['channel_depth_mm'];g=v['channel_gauge_mm'];T=cav+t
+    D=v['slab_depth_mm'];fd=v['firestop_depth_mm'];ct=v['closure_thickness_mm'];sp=d['specs']
+    lo,hi=-D-220,220;K=1.8;k=1.6;yo,yw=-(cav-clr),-(cav-clr-cd)
+    n0=len(block)
+    for a,b in ((lo,-D),(0,hi)):   # wall above and below the slab edge
+        wall_sub=[(a,0),(b,0),(b,150),(a,150)]
+        block.add_lwpolyline(wall_sub,close=True,dxfattribs={'layer':'GR-SECTION-SUBSTRATE'});_fill(block,wall_sub,'GR-SECTION-SUBSTRATE',8,'ANSI31',4)
+    slab=[(-D,0),(0,0),(0,420),(-D,420)]
+    block.add_lwpolyline(slab,close=True,dxfattribs={'layer':'GR-SECTION-SLAB'});_fill(block,slab,'GR-SECTION-SLAB',8,'AR-CONC',.3)
+    block.add_line((lo,-1),(hi,-1),dxfattribs={'layer':'GR-SECTION-WATERPROOF'})
+    st=[(lo,-T),(hi,-T),(hi,-cav),(lo,-cav)]
+    block.add_lwpolyline(st,close=True,dxfattribs={'layer':'GR-SECTION-STONE'});_fill(block,st,'GR-SECTION-STONE',30)
+    for x in (lo,hi):block.add_line((x,-T-10),(x,-cav+10),dxfattribs={'layer':'GR-SECTION-BREAK'})
+    fire=[(-fd,-cav),(0,-cav),(0,-1),(-fd,-1)]
+    block.add_lwpolyline(fire,close=True,dxfattribs={'layer':'GR-SECTION-FIRESTOP'});_fill(block,fire,'GR-SECTION-FIRESTOP',51)
+    clo=[(-fd-ct,-cav),(-fd,-cav),(-fd,-1),(-fd-ct,-1)]
+    block.add_lwpolyline(clo,close=True,dxfattribs={'layer':'GR-SECTION-CLOSURE'});_fill(block,clo,'GR-SECTION-CLOSURE',1)
+    block.add_line((-fd-ct-12,-1),(-fd-ct,-1),dxfattribs={'layer':'GR-SECTION-FIXING'})
+    block.add_line((-fd-ct-6,-1),(-fd-ct-6,60),dxfattribs={'layer':'GR-SECTION-FIXING'})
+    seal=[(-fd-ct,-cav),(0,-cav),(0,-cav+4),(-fd-ct,-cav+4)]
+    block.add_lwpolyline(seal,close=True,dxfattribs={'layer':'GR-SECTION-SEALANT'})
+    for y in (yo,yw,yw+g):block.add_line((lo,y),(hi,y),dxfattribs={'layer':'GR-SECTION-CHANNEL'})
+    _transform_new(block,n0,Matrix44.z_rotate(math.pi/2))
+    R=lambda p:(-p[1],p[0])
+    dims=[((-D,300),(0,300),(0,520),'v'),((-fd,-cav),(0,-cav),(0,-cav-60),'v'),
+          ((-fd-ct,-cav*.5),(-fd,-cav*.5),(0,-cav-30),'v'),
+          ((hi-20,-T),(hi-20,-cav),(hi+60,0),'h'),((hi-20,-cav),(hi-20,0),(hi+30,0),'h')]
+    for p1,p2,base,o in dims:_dim(block,R(p1),R(p2),R(base),90 if o=='v' else 0,k=k)
+    labels=[((hi*.5,-cav-t/2),f"STONE CLADDING {t:g} MM"),
+            ((hi*.6,(yo+yw)/2),'U-CHANNEL PASSES THROUGH - SEAL AROUND IT'),
+            ((-fd*.5,-cav*.5),'FIRE STOP: '+sp['firestop']),
+            ((-fd*.5,-cav+2),'FIRE SEALANT: '+sp['sealant']),
+            ((-fd-ct/2,-cav*.3),f"CLOSURE {ct:g} MM: "+sp['closure']),
+            ((-D*.5,200),'SLAB EDGE'),
+            ((lo*.8,-1),'WATERPROOFING: '+sp['waterproofing']),
+            ((lo*.9,75),'SUBSTRATE: '+str(d.get('substrate') or 'PER PROJECT'))]
+    labels=[(R(p),txt) for p,txt in labels];labels.sort(key=lambda l:-l[0][1])
+    ys=[p[1] for p,_ in labels];top,bottom=max(ys)+30,min(ys)-30
+    step=(top-bottom)/max(len(labels)-1,1);lx=T+200
+    for n,(target,text) in enumerate(labels):
+        _label(block,target,text,(lx,top-n*step),height=LABEL_H*K)
+    block.add_text(f"SLAB LEVEL +{v['level_mm']:g}",height=LABEL_H*K,dxfattribs={'layer':'GR-SECTION-LABEL','insert':(-560,6)})
+    _title_bubble(block,d,K)
+
+
 def draw_base(block,d):
     """Vertical section at the wall base. Stone outer face on x=0, substrate face on x=sx,
     finished ground on y=0. Shown heights above the first course are graphic only."""
@@ -1065,7 +1160,7 @@ def draw_section(block,d):
 
 
 def _aligned_dim(space,p1,p2,distance,k=1.0):
-    space.add_aligned_dim(p1=p1,p2=p2,distance=distance,
+    space.add_aligned_dim(p1=p1,p2=p2,distance=distance,text=_dim_text(math.dist(p1,p2)),
         override={'dimtxt':11*k,'dimasz':3*k,'dimexo':1,'dimexe':2,'dimdec':1,'dimtad':1},
         dxfattribs={'layer':'GR-SECTION-DIM'}).render()
 
@@ -1196,7 +1291,7 @@ def annotate_package(doc, package):
     from ezdxf import bbox
     colors={'STONE':7,'FRAME':3,'CHANNEL':1,'SUBSTRATE':8,'WATERPROOF':4,'DIM':2,'BREAK':8,'NOTE':7,'RFI':6,'LINK':5,'SEALANT':6,
             'LEADER':5,'LABEL':5,'TITLE':7,'FIXING':1,'INSULATION':51,'MORTAR':9,'SUPPORT':6,'GROUND':8,
-            'ADHESIVE':2,'ANCHOR':1}
+            'ADHESIVE':2,'ANCHOR':1,'FIRESTOP':51,'CLOSURE':1,'SLAB':8}
     for name,color in colors.items():
         layer='GR-SECTION-'+name
         if layer not in doc.layers:doc.layers.add(layer,color=color)
@@ -1218,7 +1313,7 @@ def annotate_package(doc, package):
         if d['missing']:
             sheet.add_mtext('RFI - GEOMETRY WITHHELD\\P'+', '.join(d['missing']),dxfattribs={'insert':(x+5,y+H-22),'width':380,'char_height':2.5,'layer':'GR-SECTION-RFI'})
         else:
-            block=doc.blocks.new(d['id']);{'WALL_CORNER':draw_corner,'WALL_BASE':draw_base,'WALL_CROWN':draw_crown,'TYPICAL_VERTICAL':draw_typical,'TYPICAL_HORIZONTAL':draw_typical,'MOVEMENT_JOINT':draw_movement_joint,'EDGE_FIXING':draw_edge_fixing}.get(d['side'],draw_section)(block,d)
+            block=doc.blocks.new(d['id']);{'WALL_CORNER':draw_corner,'WALL_BASE':draw_base,'WALL_CROWN':draw_crown,'TYPICAL_VERTICAL':draw_typical,'TYPICAL_HORIZONTAL':draw_typical,'MOVEMENT_JOINT':draw_movement_joint,'EDGE_FIXING':draw_edge_fixing,'FIRE_STOP':draw_fire_stop}.get(d['side'],draw_section)(block,d)
             bounds=_plot_extents(block);width=bounds.size.x;height=bounds.size.y;scale=min(290/width,98/height)
             sheet.add_blockref(block.name,(x+4-bounds.extmin.x*scale,y+13-bounds.extmin.y*scale),dxfattribs={'xscale':scale,'yscale':scale})
             m.add_blockref(block.name,((i%4)*1500,-4000-(i//4)*1500))
@@ -1231,6 +1326,8 @@ def annotate_package(doc, package):
                 summary=[f"Stone: {d['stone_thickness_mm']:g} mm",f"Crown height: {v['crown_height_mm']:g} mm",f"Projection top / bottom: {v['top_projection_mm']:g} / {v['bottom_projection_mm']:g} mm",f"Cavity: {v['cavity_mm']:g} mm",f"U frame: {v['channel_width_mm']:g} x {v['channel_depth_mm']:g} x {v['channel_gauge_mm']:g}"]
                 if 'face_split_mm' in v:summary.append(f"Face split: {v['face_split_mm']:g} + joint {v['face_joint_mm']:g} mm")
                 if 'groove_width_mm' in v:summary.append(f"Groove: {v['groove_width_mm']:g} x {v['groove_depth_mm']:g} mm")
+            elif d['side']=='FIRE_STOP':
+                summary=[f"Slab level: +{v['level_mm']:g} mm",f"Slab edge depth: {v['slab_depth_mm']:g} mm",f"Fire stop depth: {v['firestop_depth_mm']:g} mm",f"Closure: {v['closure_thickness_mm']:g} mm",f"Cavity: {v['cavity_mm']:g} mm",f"Stone: {d['stone_thickness_mm']:g} mm"]
             elif d['side']=='EDGE_FIXING':
                 summary=[f"Stone: {d['stone_thickness_mm']:g} mm",f"Joint: {v['horizontal_joint_mm']:g} mm",f"Groove: {v['groove_width_mm']:g} x {v['groove_depth_mm']:g} mm",f"Anchor: {v['anchor_thickness_mm']:g} mm",f"Engagement: {v['anchor_engagement_mm']:g} mm each stone",'Adhesive: '+d['specs']['adhesive'][:28]]
             elif d['side'].startswith('TYPICAL_'):
