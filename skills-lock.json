@@ -6,6 +6,13 @@
       "skillPath": "skills/taste-skill/SKILL.md",
       "source": "Leonxlnx/taste-skill",
       "sourceType": "github"
+    },
+    "impeccable": {
+      "commit": "446a8aa66ce04ca9cfc5290c8b6352507cb57942",
+      "computedHash": "aa961604eb0ff06cbb77a93957b8cdf3d250a9effcd76ef034f8504ef668a340",
+      "skillPath": ".agents/skills/impeccable/SKILL.md",
+      "source": "pbakaus/impeccable",
+      "sourceType": "github"
     }
   },
   "version": 2
