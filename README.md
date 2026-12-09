@@ -1,5 +1,18 @@
 # Golden Rock Stone AI v1.6
 
+## General drafting rules (v2.0)
+
+`gres_engine/drafting_standards/standards.json` holds the rules drafting textbooks teach, from the
+standards they are based on (ISO 128 lines and hatching, ISO 129-1 dimensions, ISO 3098 lettering,
+ISO 5455 scales, ISO 5457/216 sheets, ISO 7200 title block, ISO 7519/4157/4069 construction
+drawings, ISO 13567 layers, ISO 19650 naming). `drafting_standards/__init__.py` applies them on
+every `generate()`:
+
+- line width per layer class (cut stone 0.5, cut substrate/channel 0.35, beyond/by others 0.25, dimensions/leaders 0.18, extension and hatch lines 0.13, border 0.7); viewports never plot; ISO linetypes in mm (GR-CENTER, GR-HIDDEN, GR-PHANTOM); metric units; GR-ISO dimension style.
+- details drawn at a standard scale (1:5, 1:10 ...) chosen to fit, with annotation sized for that scale: labels 2.5 mm, titles 3.5 mm, notes 1.8 mm, dimensions 2.5 mm on paper; the scale is written under the detail and beside it.
+- `audit()` checks the detail sheets and blocks; a failure stops publication (`drafting_audit`). The older SD/CL/SN sheets are reported in `legacy_findings` (text below 1.8 mm or outside the lettering series) and do not block yet.
+- helpers: `choose_scale`, `text_height`, `format_level`, `grid_labels`, `drawing_number`, `general_notes`.
+
 ## Stone episodes of the Chinese facade course (v1.9)
 
 The stone episodes (5-12, 16, 18, 19, 21, 22) of the 28-episode course

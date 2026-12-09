@@ -257,9 +257,23 @@ def _rect(space,x,y,w,h,layer):
     space.add_lwpolyline([(x,y),(x+w,y),(x+w,y+h),(x,y+h)],close=True,dxfattribs={'layer':layer})
 
 
+# Annotation is sized for the standard scale the detail is printed at (drafting_standards):
+# _N is that scale's denominator while a detail block is drawn, so text and dimensions plot
+# at standard lettering heights (ISO 3098) whatever the detail's size.
+_N=5
+
+
+def _h(role):
+    from drafting_standards import text_height
+    return text_height(role,_N)
+
+
 def _dim(space,p1,p2,base,angle=0):
+    from drafting_standards import load
+    d=load()['dimensioning']
     space.add_linear_dim(base=base,p1=p1,p2=p2,angle=angle,
-        override={'dimtxt':11,'dimasz':3,'dimexo':1,'dimexe':2,'dimdec':2,'dimtad':1},
+        override={'dimtxt':_h('dimension'),'dimasz':d['terminator_size_mm']*_N,'dimexo':d['extension_gap_mm']*_N,
+                  'dimexe':d['extension_beyond_mm']*_N,'dimdec':2,'dimzin':8,'dimtad':1},
         dxfattribs={'layer':'GR-SECTION-DIM'}).render()
 
 
@@ -271,19 +285,16 @@ def _fill(block,pts,layer,color=None,pattern=None,scale=1.0):
     return h
 
 
-LABEL_H=12   # block units; plots >= 1.8 mm at the DT sheet scale (see SheetLegibility)
-TITLE_H=18
-
-
-def _label(block,target,text,anchor,height=LABEL_H,right=False):
+def _label(block,target,text,anchor,height=None,right=False):
     """Leader from the target point to a label anchor; text sits after the elbow.
     right=True: labels on the left of the drawing, text right-aligned to the elbow."""
     from ezdxf.enums import TextEntityAlignment
+    height=height or _h('label')
     tx,ty=anchor;k=-1 if right else 1
-    block.add_lwpolyline([target,(tx-12*k,ty),(tx,ty)],dxfattribs={'layer':'GR-SECTION-LEADER'})
-    block.add_circle(target,1.2,dxfattribs={'layer':'GR-SECTION-LEADER'})
+    block.add_lwpolyline([target,(tx-height*k,ty),(tx,ty)],dxfattribs={'layer':'GR-SECTION-LEADER'})
+    block.add_circle(target,.25*_N,dxfattribs={'layer':'GR-SECTION-LEADER'})
     t=block.add_text(text,height=height,dxfattribs={'layer':'GR-SECTION-LABEL'})
-    t.set_placement((tx+3*k,ty-height/2),align=TextEntityAlignment.RIGHT if right else TextEntityAlignment.LEFT)
+    t.set_placement((tx+.25*height*k,ty-height/2),align=TextEntityAlignment.RIGHT if right else TextEntityAlignment.LEFT)
 
 
 TITLES={'JAMB_LEFT':'SECTION: TYPICAL {k} JAMB DETAIL (LEFT)','JAMB_RIGHT':'SECTION: TYPICAL {k} JAMB DETAIL (RIGHT)',
@@ -296,15 +307,17 @@ def section_title(d):
     return TITLES[d['side']].format(k=d.get('opening_kind','OPENING'))
 
 
-def _title_bubble(block,d,k=1.0):
-    """Reference style: circle with cross, 'SECTION: ...' and NTS, below the drawing."""
+def _title_bubble(block,d):
+    """Reference style: circle with cross, 'SECTION: ...' and the scale, below the drawing."""
     from ezdxf import bbox
-    ext=bbox.extents(block);ty=ext.extmin.y-50*k;r=16*k
-    block.add_circle((ext.extmin.x+r+2,ty),r,dxfattribs={'layer':'GR-SECTION-TITLE'})
-    block.add_line((ext.extmin.x+2,ty),(ext.extmin.x+2*r+2,ty),dxfattribs={'layer':'GR-SECTION-TITLE'})
-    block.add_line((ext.extmin.x+r+2,ty-r),(ext.extmin.x+r+2,ty+r),dxfattribs={'layer':'GR-SECTION-TITLE'})
-    block.add_text(section_title(d),height=TITLE_H*k,dxfattribs={'layer':'GR-SECTION-TITLE','insert':(ext.extmin.x+2*r+10,ty+2*k)})
-    block.add_text('NTS - DIMENSIONS FROM VERIFIED PROJECT DATA ONLY',height=LABEL_H*.8*k,dxfattribs={'layer':'GR-SECTION-TITLE','insert':(ext.extmin.x+2*r+10,ty-14*k)})
+    from drafting_standards import scale_label
+    T=_h('detail_title');ext=bbox.extents(block);ty=ext.extmin.y-2.8*T;r=.9*T;x0=ext.extmin.x+.1*T
+    block.add_circle((x0+r,ty),r,dxfattribs={'layer':'GR-SECTION-TITLE'})
+    block.add_line((x0,ty),(x0+2*r,ty),dxfattribs={'layer':'GR-SECTION-TITLE'})
+    block.add_line((x0+r,ty-r),(x0+r,ty+r),dxfattribs={'layer':'GR-SECTION-TITLE'})
+    block.add_text(section_title(d),height=T,dxfattribs={'layer':'GR-SECTION-TITLE','insert':(x0+2*r+.55*T,ty+.11*T)})
+    block.add_text(scale_label(_N)+' - DIMENSIONS FROM VERIFIED PROJECT DATA ONLY',height=_h('note'),
+                   dxfattribs={'layer':'GR-SECTION-TITLE','insert':(x0+2*r+.55*T,ty-.6*T-_h('note'))})
 
 
 def _channel(block,cx,y_open,y_web,v):
@@ -327,7 +340,7 @@ def draw_corner(block,d):
     y=x. Stone, cavity, channel, rockwool from verified data; extents are graphic only."""
     v=d['values'];t=d['stone_thickness_mm'];cav=v['cavity_mm'];clr=v['channel_clearance_mm']
     cw=v['channel_width_mm'];cd=v['channel_depth_mm'];ins=v.get('insulation_mm')
-    L=max(400,cw*8);K=1.5  # K: larger annotation, this drawing is shrunk more on the sheet
+    L=max(400,cw*8)
     sw=lambda pts:[(y,x) for x,y in pts]
     # substrate: L-shaped crop of the wall corner (graphic extent, never dimensioned)
     sub=[(-L,0),(0,0),(0,-L),(-200,-L),(-200,-200),(-L,-200)]
@@ -380,11 +393,12 @@ def draw_corner(block,d):
             ((-L*.3,cav+t/2),f"STONE CLADDING {t:g} MM")]
     if ins:labels.append(((-L*.9,1+ins/2),f"ROCKWOOL {ins:g} MM"))
     ys=[p[1] for p,_ in labels];top,bottom=max(ys)+60,min(ys)-20
-    step=(top-bottom)/max(len(labels)-1,1);lx=-L-90
+    # label column clear of the left dimension chain (dimension text grows with the scale)
+    step=(top-bottom)/max(len(labels)-1,1);lx=-L-40-3*_h('dimension')
     for n,(target,text) in enumerate(sorted(labels,key=lambda l:-l[0][1])):
-        _label(block,target,text,(lx,top-n*step),height=LABEL_H*K,right=True)
-    _label(block,((cav+T)/2,(cav+T)/2),'CORNER JOINT: '+CORNER_JOINTS[d['corner_joint']],(T+10,T+110),height=LABEL_H*K,right=True)
-    _title_bubble(block,d,K)
+        _label(block,target,text,(lx,top-n*step),right=True)
+    _label(block,((cav+T)/2,(cav+T)/2),'CORNER JOINT: '+CORNER_JOINTS[d['corner_joint']],(T+10,T+110),right=True)
+    _title_bubble(block,d)
 
 
 def draw_base(block,d):
@@ -395,7 +409,7 @@ def draw_base(block,d):
     v=d['values'];t=d['stone_thickness_mm'];cav=v['cavity_mm'];clr=v['channel_clearance_mm']
     g0=v['ground_clearance_mm'];leg=v['start_angle_leg_mm'];at=v['start_angle_thickness_mm']
     mh=v.get('mortar_backfill_mm');term=v.get('insulation_termination_mm');ins=v.get('insulation_mm')
-    sx=t+cav;H=g0+max(360,(mh or 0)+120,(term or 0)+120);K=1.5
+    sx=t+cav;H=g0+max(360,(mh or 0)+120,(term or 0)+120)
     # ground and substrate
     block.add_line((-160,0),(sx+220,0),dxfattribs={'layer':'GR-SECTION-GROUND'})
     earth=[(-160,0),(sx,0),(sx,-60),(-160,-60)]
@@ -452,8 +466,8 @@ def draw_base(block,d):
     ys=[p[1] for p,_ in labels];top,bottom=max(ys)+40,min(ys)-40
     step=(top-bottom)/max(len(labels)-1,1);lx=sx+200+70
     for n,(target,text) in enumerate(sorted(labels,key=lambda l:-l[0][1])):
-        _label(block,target,text,(lx,top-n*step),height=LABEL_H*K)
-    _title_bubble(block,d,K)
+        _label(block,target,text,(lx,top-n*step))
+    _title_bubble(block,d)
 
 
 def draw_section(block,d):
@@ -549,7 +563,7 @@ def draw_section(block,d):
     for n,(target,text) in enumerate(sorted(labels,key=lambda l:-l[0][1])):
         _label(block,mx(target),text,(lx,top-n*step),right=mirror)
     _title_bubble(block,d)
-    block.add_text('SECTION EXTENT CROPPED',height=3,dxfattribs={'layer':'GR-SECTION-NOTE','insert':(0,sgn*(span+60))})
+    block.add_text('SECTION EXTENT CROPPED',height=_h('note'),dxfattribs={'layer':'GR-SECTION-NOTE','insert':(0,sgn*(span+60))})
 
 
 PER_SHEET=2
@@ -573,8 +587,34 @@ def _plot_extents(block):
     return ext
 
 
+CELL_W,CELL_H=290,98  # drawing area of one detail band on the A3 DT sheet (mm)
+
+
+def _draw_at_standard_scale(doc,d):
+    """Draw the detail with annotation sized for a standard scale, then check it fits its cell
+    at that scale; if not, redraw for the next standard scale. Returns (block, n, extents)."""
+    global _N
+    from drafting_standards import choose_scale
+    draw={'WALL_CORNER':draw_corner,'WALL_BASE':draw_base}.get(d['side'],draw_section)
+    n=5;tried=set()
+    try:
+        while True:
+            _N=n;block=doc.blocks.new(d['id']);draw(block,d)
+            bounds=_plot_extents(block)
+            need=choose_scale(min(CELL_W/bounds.size.x,CELL_H/bounds.size.y))
+            if need<=n or n in tried:
+                return block,n,bounds
+            tried.add(n)
+            for dim in block.query('DIMENSION'):
+                if dim.dxf.hasattr('geometry') and dim.dxf.geometry in doc.blocks:doc.blocks.delete_block(dim.dxf.geometry,safe=False)
+            doc.blocks.delete_block(d['id'],safe=False);n=need
+    finally:
+        _N=5
+
+
 def annotate_package(doc, package):
     from ezdxf import bbox
+    from drafting_standards import scale_label
     colors={'STONE':7,'FRAME':3,'CHANNEL':1,'SUBSTRATE':8,'WATERPROOF':4,'DIM':2,'BREAK':8,'NOTE':7,'RFI':6,'LINK':5,'SEALANT':6,
             'LEADER':5,'LABEL':5,'TITLE':7,'FIXING':1,'INSULATION':51,'MORTAR':9,'SUPPORT':6,'GROUND':8}
     for name,color in colors.items():
@@ -584,22 +624,21 @@ def annotate_package(doc, package):
     for i,d in enumerate(package['details']):
         if i%PER_SHEET==0:
             sheet=doc.layouts.new(f'DT-{i//PER_SHEET+1:03d}');sheet.page_setup(size=(420,297),margins=(10,10,10,10))
-            sheet.add_text('U-CHANNEL INTERFACES / COORDINATION DRAFT',height=4,dxfattribs={'insert':(0,272),'layer':'GR-SECTION-NOTE'})
+            sheet.add_text('U-CHANNEL INTERFACES / COORDINATION DRAFT',height=5,dxfattribs={'insert':(0,272),'layer':'GR-SECTION-NOTE'})
             sheet.add_text('HDG STEEL / NO SECONDARY FRAME / NOT FOR CONSTRUCTION',height=2.5,dxfattribs={'insert':(0,266),'layer':'GR-SECTION-RFI'})
-            sheet.add_text('Black: stone | Red: U-channel | Green: frame envelope | Cyan: waterproofing | Magenta: sealant/RFI',height=2,dxfattribs={'insert':(0,261)})
+            sheet.add_text('Black: stone | Red: U-channel | Green: frame envelope | Cyan: waterproofing | Magenta: sealant/RFI',height=1.8,dxfattribs={'insert':(0,261)})
         d['sheet']=sheet.name;d['view']=i%PER_SHEET+1
         # one detail per full-width band, so labels stay readable when plotted.
         # Layout origin = printable-area corner in AutoCAD (A3 with 10 mm margins -> 400 x 277).
         x=0;y=130-(i%PER_SHEET)*129;W=400;H=125
         _rect(sheet,x,y,W,H,'GR-SECTION-NOTE')
         title=f"{d['view']} | {d['side']} | {d['opening_id']}"
-        sheet.add_mtext(title,dxfattribs={'insert':(x+4,y+H-4),'width':290,'char_height':3})
-        sheet.add_text(d['id'],height=2,dxfattribs={'insert':(x+4,y+H-11)})
+        sheet.add_mtext(title,dxfattribs={'insert':(x+4,y+H-4),'width':290,'char_height':3.5})
+        sheet.add_text(d['id'],height=1.8,dxfattribs={'insert':(x+4,y+H-11)})
         if d['missing']:
             sheet.add_mtext('RFI - GEOMETRY WITHHELD\\P'+', '.join(d['missing']),dxfattribs={'insert':(x+5,y+H-22),'width':380,'char_height':2.5,'layer':'GR-SECTION-RFI'})
         else:
-            block=doc.blocks.new(d['id']);{'WALL_CORNER':draw_corner,'WALL_BASE':draw_base}.get(d['side'],draw_section)(block,d)
-            bounds=_plot_extents(block);width=bounds.size.x;height=bounds.size.y;scale=min(290/width,98/height)
+            block,scale_n,bounds=_draw_at_standard_scale(doc,d);scale=1/scale_n
             sheet.add_blockref(block.name,(x+4-bounds.extmin.x*scale,y+13-bounds.extmin.y*scale),dxfattribs={'xscale':scale,'yscale':scale})
             m.add_blockref(block.name,((i%4)*1500,-4000-(i//4)*1500))
             v=d['values']
@@ -615,8 +654,8 @@ def annotate_package(doc, package):
                 if 'threshold_level_mm' in v:summary.append(f"Threshold level: {v['threshold_level_mm']:g} mm")
             if v.get('insulation_mm'):summary.append(f"Rockwool: {v['insulation_mm']:g} mm")
             for n,line in enumerate(summary):sheet.add_text(line,height=2.5,dxfattribs={'insert':(x+300,y+H-20-n*7)})
-            sheet.add_text('DISPLAY NTS / BLOCK 1:1 mm',height=2,dxfattribs={'insert':(x+300,y+11)})
-        sheet.add_text('Fixing connections / edge machining: design pending',height=2,dxfattribs={'insert':(x+300,y+5),'layer':'GR-SECTION-RFI'})
+            sheet.add_text(scale_label(scale_n),height=2.5,dxfattribs={'insert':(x+300,y+11)})
+        sheet.add_text('Fixing connections / edge machining: design pending',height=1.8,dxfattribs={'insert':(x+300,y+5),'layer':'GR-SECTION-RFI'})
         px,py=d['point_mm'];side=d['side'];dx=-150 if side=='JAMB_LEFT' or d.get('corner_position')=='LEFT' else 150
         dy=100 if side=='HEAD' else (-140 if side in ('SILL','THRESHOLD','BASE','WALL_BASE') else 80)
         layer='GR-SECTION-RFI' if d['missing'] else 'GR-SECTION-LINK'

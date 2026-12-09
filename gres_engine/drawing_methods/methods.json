@@ -81,7 +81,7 @@
     },
     "GR-SECTION-TITLE": {
       "color": 7,
-      "role": "title bubble + NTS note"
+      "role": "title bubble + scale note"
     },
     "GR-SECTION-NOTE": {
       "color": 7,
@@ -165,7 +165,7 @@
     "FRAME": "{kind} FRAME BY OTHERS",
     "SEALANT": "SEALANT: {spec}",
     "CORNER_JOINT": "CORNER JOINT: {joint}",
-    "TITLE_NOTE": "NTS - DIMENSIONS FROM VERIFIED PROJECT DATA ONLY"
+    "TITLE_NOTE": "SCALE 1:{n} - DIMENSIONS FROM VERIFIED PROJECT DATA ONLY"
   },
   "label_style": {
     "case": "UPPER",
@@ -272,7 +272,7 @@
         "LINE",
         "TEXT"
       ],
-      "rule": "Circle with cross + SECTION title + NTS note under the detail."
+      "rule": "Circle with cross + SECTION title + scale note (standard scale, drafting_standards) under the detail."
     },
     {
       "step": 11,

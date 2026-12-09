@@ -19,6 +19,7 @@ never by eval().
 from __future__ import annotations
 
 import ast
+import re
 import json
 import math
 import operator
@@ -355,7 +356,7 @@ def _components_present(decision: Decision, db: dict) -> List[str]:
     return present
 
 
-def plan(decision: Decision, db: Optional[dict] = None):
+def plan(decision: Decision, db: Optional[dict] = None, scale: int = 5):
     """Ordered AutoCAD plan (workflow order, layers back to front). None if the detail is an RFI."""
     from draftsman_core.autocad_mastery import CADAction, CADPlan, validate_cad_plan
     db = db or load()
@@ -390,11 +391,12 @@ def plan(decision: Decision, db: Optional[dict] = None):
         A('MLEADER', 'Label component', f'leader + "{text}"', layer='GR-SECTION-LABEL', text=text)
     A('CIRCLE', 'Title bubble', 'circle with cross under the detail', layer='GR-SECTION-TITLE')
     A('TEXT', 'Detail title', title(decision, db), layer='GR-SECTION-TITLE', text=title(decision, db))
-    A('TEXT', 'Scale note', db['label_templates']['TITLE_NOTE'], layer='GR-SECTION-TITLE', text=db['label_templates']['TITLE_NOTE'])
+    note = db['label_templates']['TITLE_NOTE'].format(n=scale)
+    A('TEXT', 'Scale note (standard scale)', note, layer='GR-SECTION-TITLE', text=note)
     A('AUDIT', 'Audit drawing before release', 'no errors; drawing passes drawing_methods.audit_document')
     p = CADPlan(goal=f'{decision.detail_type} detail from verified data', actions=actions,
                 checkpoints=['geometry closed', 'hatches per materials table', 'dimensions = verified values only',
-                             'labels per templates', 'title + NTS note present'])
+                             'labels per templates', 'title + scale note present'])
     errors = validate_cad_plan(p)
     if errors:
         raise ValueError('; '.join(errors))
@@ -456,8 +458,9 @@ def audit_block(block, detail: dict, db: Optional[dict] = None) -> List[str]:
     expected_title = spec['title'].format(kind=detail.get('opening_kind', 'OPENING'))
     if expected_title not in texts:
         findings.append(f'{side}: title "{expected_title}" missing')
-    if db['label_templates']['TITLE_NOTE'] not in texts:
-        findings.append(f'{side}: NTS / verified-data note missing')
+    note = re.compile(re.escape(db['label_templates']['TITLE_NOTE']).replace(re.escape('{n}'), '[0-9]+'))
+    if not any(note.fullmatch(t) for t in texts):
+        findings.append(f'{side}: scale / verified-data note missing')
     for t in block.query('TEXT'):
         s = t.dxf.text
         if any(ord(ch) < 32 or ord(ch) > 126 for ch in s):
