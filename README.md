@@ -33,6 +33,10 @@ reference videos and supplier set: `WEAKNESSES_REVIEW_AR.md`.
   module = the wall's most common engine panel; with `kerf_mm` 0 the stone is module - joint,
   with `kerf_mm` > 0 the kerf must equal the joint (`JOINT_KERF_CONFLICT`). The vertical section
   labels the fixing at each panel bottom as SUPPORT and at its top as RESTRAINT (design pending).
+- **Movement joints** (vertical / horizontal): `wall.movement_joints[] = {id, orientation,
+  position_mm, joint_mm, backer_rod_mm, sealant_depth_mm, sealant, waterproofing}`. The joint
+  must sit on a panel joint line; backer rod larger than the joint and fitting behind the
+  sealant within the stone; one channel each side, none across the joint.
 - **Reference-video rules as code** (`gres_engine/facade_rules.py`): 23 rules citing video and
   time. Non-blocking warnings in `facade_review.warnings` (base / top closure missing, stone
   < 25 mm, panels > 800 mm wide or > 1 m2); weights per panel / stone type / total only from a
