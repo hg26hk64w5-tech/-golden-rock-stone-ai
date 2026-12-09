@@ -22,9 +22,9 @@ class KnowledgeBase(unittest.TestCase):
     def test_valid_and_every_video_used(self):
         kb = vk.load()
         self.assertEqual(vk.validate_kb(kb), [])
-        used = {s[0] for l in kb['lessons'] for s in l['sources']}
+        used = {s['video'] if isinstance(s, dict) else s[0] for l in kb['lessons'] for s in l['sources']}
         self.assertEqual(used, set(kb['videos']))
-        self.assertGreaterEqual(len(kb['lessons']), 25)
+        self.assertGreaterEqual(len(kb['lessons']), 60)
 
     def test_validation_catches_bad_sources(self):
         kb = copy.deepcopy(vk.load())

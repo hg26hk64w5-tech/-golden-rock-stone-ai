@@ -57,6 +57,13 @@ def validate_kb(kb: dict) -> List[str]:
         if not l.get('rule') or not l.get('ar') or not l.get('sources'):
             errors.append(f'lesson {l["id"]}: rule, Arabic text and at least one source required')
         for src in l.get('sources', []):
+            if isinstance(src, dict):  # course episode source: {"video": id, "episodes": [n, ...]}
+                eps = src.get('episodes')
+                if src.get('video') not in videos:
+                    errors.append(f'lesson {l["id"]}: unknown video {src.get("video")}')
+                if not eps or not all(isinstance(e, int) and not isinstance(e, bool) and e > 0 for e in eps):
+                    errors.append(f'lesson {l["id"]}: episode source needs positive episode numbers')
+                continue
             v_id, start, end = src
             if v_id not in videos:
                 errors.append(f'lesson {l["id"]}: unknown video {v_id}')
@@ -99,7 +106,14 @@ def citations(lesson_id: str, kb: Optional[dict] = None) -> List[str]:
     """'Channel - Title, m:ss-m:ss <url at that time>' for every source of a lesson."""
     kb = kb or load()
     out = []
-    for v_id, start, end in lesson(lesson_id, kb)['sources']:
+    for src in lesson(lesson_id, kb)['sources']:
+        if isinstance(src, dict):
+            v = kb['videos'][src['video']]
+            eps = src['episodes']
+            label = 'ep. ' + (str(eps[0]) if len(eps) == 1 else f'{eps[0]}-{eps[-1]}' if eps == list(range(eps[0], eps[-1] + 1)) else ', '.join(map(str, eps)))
+            out.append(f'{v["channel"]} - {v["title"]}, {label} {v["url"]}?p={eps[0]}')
+            continue
+        v_id, start, end = src
         v = kb['videos'][v_id]
         t = _seconds(start)
         if 'bilibili.com' in v['url']:
@@ -438,6 +452,7 @@ class DigitalEngineer:
 
     def __init__(self, kb: Optional[dict] = None):
         self.kb = kb or load()
+        self._raw: dict = {}
 
     def _f(self, *a, **k) -> Finding:
         return Finding(*a, **k)
@@ -476,10 +491,23 @@ class DigitalEngineer:
                 out += kwargs(**{k: v for k, v in data.items() if k in kwargs.__code__.co_varnames}, target=wid)
         if isinstance(wall.get('fixings'), list):
             out += review_supports(wall['fixings'], wid)
+        from .course import review_pin_use, review_wall_course
+        out += review_wall_course(wall, self._raw)
+        if uses_pins:
+            p = wall.get('preferred_panel_width_mm')
+            h = wall.get('max_panel_height_mm')
+            area = p * h / 1e6 if _num(p) and _num(h) else None
+            out += review_pin_use(self._raw.get('building_height_m'), area, True, wid)
         return out
 
     def review(self, raw: dict) -> dict:
+        from .course import check_ordering, review_bottom_and_fire
+        self._raw = raw
         findings: List[Finding] = []
+        if raw.get('site_survey_returned') is False:
+            findings += check_ordering(False, 'PROJECT')
+        if _num(raw.get('slab_edges')) and _num(raw.get('fire_stops')):
+            findings += review_bottom_and_fire(slab_edges=raw['slab_edges'], fire_stops=raw['fire_stops'], target='PROJECT')
         for wall in raw.get('walls', []):
             findings += self.review_wall(wall)
         if isinstance(raw.get('paving'), dict):
@@ -502,8 +530,17 @@ class DigitalEngineer:
             findings=[asdict(f) for f in findings],
             installation_sequence=installation_sequence(any_insulation, self.kb),
             inspection_form=inspection_form(str(raw.get('id', ''))),
+            package_review_form=package_review_form(),
         )
 
 
 def review(raw: dict) -> dict:
     return DigitalEngineer().review(raw)
+
+
+from .course import (assign_marks, check_change_order, check_ordering, cut_length_with_allowance,  # noqa: E402
+                     mullion_install_check, package_review_form, parapet_anchor, review_adjustment,
+                     review_anchor_type, review_back_anchor, review_bolt_set, review_bottom_and_fire,
+                     review_bracket, review_build_up, review_corner_fixing, review_mullion_splice,
+                     review_open_joint, review_panel_size, review_pin_use, review_post_installed_anchor,
+                     review_short_slot, review_stone_material, stone_design_weight_kg_m2, wind_zones)

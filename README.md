@@ -1,5 +1,19 @@
 # Golden Rock Stone AI v1.6
 
+## Stone episodes of the Chinese facade course (v1.9)
+
+The stone episodes (5-12, 16, 18, 19, 21, 22) of the 28-episode course
+幕墙设计师高效精品课 (bilibili BV1gCSkBZETM) are now 31 more lessons in
+`video_knowledge/videos.json`, cited by episode. `video_knowledge/course.py` turns them into
+checks and calculations: stone material, short-slot and back-bolt anchors, pin limits, anchor
+types, mechanical corners, open-joint rain screen, bolt sets and bimetallic isolation, brackets,
+post-installed anchors, mullion splices, standoff, bottom clearance and fire stops, panel size,
+`parapet_anchor()`, `stone_design_weight_kg_m2()`, `wind_zones()`, `assign_marks()`,
+`cut_length_with_allowance()`, change-order and ordering checks, and a bilingual
+`package_review_form()`. They run inside `DigitalEngineer.review()` on whatever project data is
+present. All figures are Chinese practice (JGJ 102 / JGJ 133): they flag values for the engineer,
+they are never drawn.
+
 ## Reference-video knowledge (v1.8)
 
 The lessons taken from the eight reference videos (ventilated facade brackets and anchors,
