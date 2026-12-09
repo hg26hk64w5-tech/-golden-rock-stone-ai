@@ -1,5 +1,17 @@
 # Golden Rock Stone AI v1.6
 
+## DQ drawing style (v2.2) - drawing like Eng. Khalil
+
+`drawing_style: "DQ"` (set by `projects/D139.json`) makes the engine produce the sheet set of the
+reference shop drawing DQ-26-801, from verified project data. The title strip and frames were
+measured from his DXF (`gres_engine/drawing_styles/DQ.json`); `gres_engine/house_style_dq.py` draws:
+HL highlighted elevations (stone filled per material, legend with swatches, view titles, levels,
+detail callouts in rows outside the facade), PL parts layouts per wall (every joint dimensioned in
+cm, overall dimensions, stone marks, PART n + SQM), NT general notes, and puts the DQ frame and
+strip on the detail, fixing, schedule and RFI sheets. Sheets are numbered 1-1 ... in his order.
+Our rules stay on: standard scales stated, STATUS / SCALE / DRAWN / CHECKED in the strip's logo
+cell, audits must pass. Without a style the default GRES sheet set is produced as before.
+
 ## Company house style (v2.1) - from the approved shop drawing DQ-26-801
 
 Learned from Eng. Khalil's Villa D139 shop drawing and the client's decisions (see

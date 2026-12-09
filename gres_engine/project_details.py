@@ -144,6 +144,7 @@ def _a3_title_block(lay,package,title,scale):
     Values come from package['sheet_info']; anything unknown prints as '-' (checked / approved
     stay '-' until a person signs)."""
     from drafting_standards import title_block_fields
+    if package.get('sheet_info',{}).get('style')=='DQ':return  # the DQ title strip is drawn for every sheet at the end
     f=dict(title_block_fields(package.get('sheet_info',{}),lay.name,title,scale))
     x0,y0,x1,y1=TB_A3;h=1.8;cw=(x1-x0)/2;rh=4.5
     lay.add_lwpolyline([(x0,y0),(x1,y0),(x1,y1),(x0,y1)],close=True,dxfattribs={'layer':'GR-BORDER'})
@@ -679,15 +680,38 @@ def _callouts_on_elevations(doc,package):
     waiting for data gets an RFI bubble at the same place, so the gap is visible on the elevation."""
     from ezdxf.enums import TextEntityAlignment
     views=package.get('view_transforms') or {}
+    placed={}  # sheet -> bubble centres already drawn
+    texts_on={}  # sheet -> boxes of the texts already on it
     for d in package['details']:
         v=views.get(d.get('elevation'))
         if not v or 'wall_point_mm' not in d or v['sheet'] not in doc.layouts:continue
         lay=doc.layouts.get(v['sheet']);wx,wy=d['wall_point_mm']
         px,py=v['ox']+wx*v['sc'],v['oy']+wy*v['sc']
-        if d['side']=='WALL_CORNER':dx,dy=(-18 if d.get('corner_position')=='LEFT' else 18),25
+        if v.get('callouts')=='outside':  # small-scale view: bubbles in rows outside the facade
+            bx0,by0,bx1,by1=v['bbox'];gap=CALLOUT_R+5
+            side=d['side'];pos=d.get('corner_position')
+            if side=='JAMB_LEFT' or (side=='WALL_CORNER' and pos=='LEFT'):cx,cy,step=bx0-gap,py,(0,1)
+            elif side=='JAMB_RIGHT' or side=='WALL_CORNER':cx,cy,step=bx1+gap,py,(0,1)
+            elif side=='HEAD':cx,cy,step=px,by1+gap,(1,0)
+            else:cx,cy,step=px,by0-gap,(1,0)
+            dx,dy=cx-px,cy-py
+        elif d['side']=='WALL_CORNER':dx,dy=(-18 if d.get('corner_position')=='LEFT' else 18),25
         elif d['side']=='WALL_BASE':dx,dy=30,-24
         else:dx,dy=CALLOUT_OFFSET.get(d['side'],(14,0))
-        cx,cy=px+dx,py+dy;r=CALLOUT_R
+        r=CALLOUT_R;L0=(dx*dx+dy*dy)**.5 or 1;ux,uy=dx/L0,dy/L0
+        if v.get('callouts')=='outside':ux,uy=step  # rows: slide along the facade edge, not further out
+        cx,cy=px+dx,py+dy;taken=placed.setdefault(v['sheet'],[])
+        if v['sheet'] not in texts_on:
+            from drafting_standards import _text_box
+            texts_on[v['sheet']]=[_text_box(t) for t in lay.query('TEXT')]
+        hits_text=lambda cx,cy:any((max(b[0],min(cx,b[2]))-cx)**2+(max(b[1],min(cy,b[3]))-cy)**2<(r+1)**2 for b in texts_on[v['sheet']])
+        rows=v.get('callouts')=='outside';home=(cx,cy)
+        for k in range(24):  # never on another bubble or a text
+            if all((cx-a)**2+(cy-b)**2>=(2*r+1.5)**2 for a,b in taken) and not hits_text(cx,cy):break
+            if rows:  # slide along the facade edge, alternating sides: +1, -1, +2, -2 ...
+                n=(k//2+1)*(1 if k%2==0 else -1);cx,cy=home[0]+ux*(2*r+2)*n,home[1]+uy*(2*r+2)*n
+            else:cx,cy=cx+ux*(2*r+2),cy+uy*(2*r+2)
+        taken.append((cx,cy));dx,dy=cx-px,cy-py
         layer='GR-RFI' if d['missing'] else 'GR-CALLOUT'
         lay.add_circle((cx,cy),r,dxfattribs={'layer':layer})
         lay.add_line((cx-r,cy),(cx+r,cy),dxfattribs={'layer':layer})
@@ -702,7 +726,7 @@ def _callouts_on_elevations(doc,package):
 CELL_W,CELL_H=290,98  # drawing area of one detail band on the A3 DT sheet (mm)
 
 
-def _draw_at_standard_scale(doc,d):
+def _draw_at_standard_scale(doc,d,cell_h=None):
     """Draw the detail with annotation sized for a standard scale, then check it fits its cell
     at that scale; if not, redraw for the next standard scale. Returns (block, n, extents)."""
     global _N
@@ -713,7 +737,7 @@ def _draw_at_standard_scale(doc,d):
         while True:
             _N=n;block=doc.blocks.new(d['id']);draw(block,d)
             bounds=_plot_extents(block)
-            need=choose_scale(min(CELL_W/bounds.size.x,CELL_H/bounds.size.y))
+            need=choose_scale(min(CELL_W/bounds.size.x,(cell_h or CELL_H)/bounds.size.y))
             if need<=n or n in tried:
                 return block,n,bounds
             tried.add(n)
@@ -733,6 +757,11 @@ def annotate_package(doc, package):
         layer='GR-SECTION-'+name
         if layer not in doc.layers:doc.layers.add(layer,color=color)
     m=doc.modelspace();sheet=None
+    dq=package.get('sheet_info',{}).get('style')=='DQ'
+    if dq:  # bands above the DQ title strip (drawing_styles/DQ.json)
+        from house_style_dq import load_style
+        b=load_style()['dt_bands'];band_y,band_h,cell_h=b['y'],b['h'],b['cell_h']
+    else:band_y,band_h,cell_h=[130,1],125,CELL_H
     for i,d in enumerate(package['details']):
         if i%PER_SHEET==0:
             sheet=doc.layouts.new(f'DT-{i//PER_SHEET+1:03d}');sheet.page_setup(size=(420,297),margins=(10,10,10,10))
@@ -743,7 +772,7 @@ def annotate_package(doc, package):
         d['sheet']=sheet.name;d['view']=i%PER_SHEET+1
         # one detail per full-width band, so labels stay readable when plotted.
         # Layout origin = printable-area corner in AutoCAD (A3 with 10 mm margins -> 400 x 277).
-        x=0;y=130-(i%PER_SHEET)*129;W=400;H=125
+        x=0;y=band_y[i%PER_SHEET];W=400;H=band_h
         _rect(sheet,x,y,W,H,'GR-SECTION-NOTE')
         title=f"{d['view']} | {d['side']} | {d['opening_id']}"
         sheet.add_mtext(title,dxfattribs={'insert':(x+4,y+H-4),'width':290,'char_height':3.5})
@@ -752,7 +781,7 @@ def annotate_package(doc, package):
         if d['missing']:
             sheet.add_mtext('RFI - GEOMETRY WITHHELD\\P'+', '.join(d['missing']),dxfattribs={'insert':(x+5,y+H-22),'width':380,'char_height':2.5,'layer':'GR-SECTION-RFI'})
         else:
-            block,scale_n,bounds=_draw_at_standard_scale(doc,d);scale=1/scale_n
+            block,scale_n,bounds=_draw_at_standard_scale(doc,d,cell_h);scale=1/scale_n
             sheet.add_blockref(block.name,(x+4-bounds.extmin.x*scale,y+13-bounds.extmin.y*scale),dxfattribs={'xscale':scale,'yscale':scale})
             m.add_blockref(block.name,((i%4)*1500,-4000-(i//4)*1500))
             v=d['values']
@@ -790,5 +819,6 @@ def annotate_package(doc, package):
             # IDs/materials are available verbatim in JSON; bound long CAD labels to cell width.
             label=f"{row['panel_id']} | {row['wall_id']} | {fmt_length(row['width_mm'])} x {fmt_length(row['height_mm'])} | {row['thickness_mm']:g} | 1 | {row['area_m2']:.3f}"
             lay.add_mtext(label,dxfattribs={'insert':(10,250-n*8),'width':385,'char_height':2.5})
-        lay.add_text('Face panels only. Returns / copings / grooves / waste excluded.',height=2.5,dxfattribs={'insert':(10,29)})
-        lay.add_text('Saw compensation and separate horizontal/vertical joints require review.',height=2.5,dxfattribs={'insert':(10,19),'layer':'GR-SECTION-RFI'})
+        ny=(44,37) if dq else (29,19)  # clear of the DQ title strip
+        lay.add_text('Face panels only. Returns / copings / grooves / waste excluded.',height=2.5,dxfattribs={'insert':(10,ny[0])})
+        lay.add_text('Saw compensation and separate horizontal/vertical joints require review.',height=2.5,dxfattribs={'insert':(10,ny[1]),'layer':'GR-SECTION-RFI'})

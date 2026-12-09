@@ -511,13 +511,16 @@ def audit_document(doc, package: dict, db: Optional[dict] = None) -> Dict[str, o
                 need = sheet['min_title_height_mm'] if t.dxf.text.startswith('SECTION: ') else sheet['min_label_height_mm']
                 if t.dxf.layer in ('GR-SECTION-LABEL', 'GR-SECTION-TITLE') and h < need - 1e-6:
                     findings.append(f'{layout.name}: "{t.dxf.text}" plots {h:.2f} mm < {need} mm')
+        # printable area of this sheet (paper minus its margins; the DQ style uses the full A3 paper)
+        pw = layout.dxf.paper_width - layout.dxf.left_margin - layout.dxf.right_margin or sheet['printable_mm'][0]
+        ph = layout.dxf.paper_height - layout.dxf.top_margin - layout.dxf.bottom_margin or sheet['printable_mm'][1]
         box = BoundingBox()
         for t in layout.query('TEXT'):
             box.extend([t.dxf.insert])
         for i in inserts:
             box.extend([i.dxf.insert])
         if box.has_data and (box.extmin.x < -0.01 or box.extmin.y < -0.01 or box.extmax.x > pw or box.extmax.y > ph):
-            findings.append(f'{layout.name}: content outside the {pw} x {ph} printable area')
+            findings.append(f'{layout.name}: content outside the {pw:g} x {ph:g} printable area')
     return dict(passed=not findings, findings=findings, drawn_details=drawn,
                 database_version=db['meta']['version'])
 

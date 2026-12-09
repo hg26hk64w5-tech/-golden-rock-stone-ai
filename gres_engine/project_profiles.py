@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Dict
 
 PROFILE_DIR = Path(__file__).with_name('projects')
-TOP_LEVEL = ('owner', 'client', 'location', 'project_no', 'sheet_group', 'materials')
+TOP_LEVEL = ('owner', 'owner_details', 'client', 'location', 'project_no', 'sheet_group', 'materials', 'drawing_style')
 
 
 def load_profile(code: str) -> Dict[str, Any]:

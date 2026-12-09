@@ -6,8 +6,16 @@
   "project_no": "DQ-26-801",
   "sheet_group": 1,
   "materials": [
-    {"code": "EWMB-01", "description": "BEIGE TRAVERTINE ROMANO CLASSICO 20 MM", "source": "d139_seed.json; DQ-26-801 sheet 1-1 legend"},
-    {"code": "EWST-02", "description": null, "source": "DQ-26-801 sheet 1-1 legend (description not stated on the drawing)"}
+    {
+      "code": "EWMB-01",
+      "description": "BEIGE TRAVERTINE ROMANO CLASSICO 20 MM",
+      "source": "d139_seed.json; DQ-26-801 sheet 1-1 legend"
+    },
+    {
+      "code": "EWST-02",
+      "description": null,
+      "source": "DQ-26-801 sheet 1-1 legend (description not stated on the drawing)"
+    }
   ],
   "fixing_components": {
     "system": "U_CHANNEL",
@@ -30,5 +38,13 @@
   "notes": [
     "Wedge anchor: concrete substrate; universal frame anchor / facade screw: AAC block substrate (per sheet 1-10 / 1-11).",
     "Sizes, spacing and capacities are not stated on the reference drawing: as per the approved submittal."
+  ],
+  "drawing_style": "DQ",
+  "owner_details": [
+    "FOR MARBLE & STONE TRADING",
+    "& GENERAL MAINTENANCE",
+    "+971 54 535 3600",
+    "P.O.BOX 133573, ABU DHABI, UAE",
+    "WWW.DQ-AE.COM"
   ]
 }

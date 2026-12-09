@@ -19,6 +19,15 @@ def _sheet_numbers(raw,pkg,detail_package,coordination):
     (elevations, plan, details, fixing schedule, typical diagrams, schedules, notes, RFI)."""
     from project_details import PER_SHEET
     group=str(raw.get('sheet_group',1))
+    pending=sum(1 for r in coordination['records'] if r['status']=='OPEN')
+    if raw.get('drawing_style')=='DQ':  # the DQ package order (drawing_styles/DQ.json)
+        order=['HL-01','HL-02']+[f'PL-{i:02d}' for i in range(1,len(raw['walls'])+1)]
+        order+=[f'DT-{i:03d}' for i in range(1,math.ceil(len(detail_package['details'])/PER_SHEET)+1)]
+        order+=(['FX-01'] if detail_package.get('fixing_schedule') else [])+['NT-01']
+        order+=[f'CL-{i:03d}' for i in range(1,math.ceil(len(detail_package['panels'])/25)+1)]
+        order+=[f'SN-{i:02d}' for i in range(1,max(1,math.ceil(len(detail_package['stone_types'])/22))+1)]
+        order+=[f'RFI-{i:02d}' for i in range(1,math.ceil(pending/11)+1)]
+        return {name:f'{group}-{n}' for n,name in enumerate(order,1)}
     sd=[s['sheet_no'] for s in pkg['sheet_contract']]
     first=[x for x in ('SD-02','SD-03','SD-01') if x in sd]
     pending=sum(1 for r in coordination['records'] if r['status']=='OPEN')
@@ -114,7 +123,7 @@ def generate(raw, approval_lookup, output_dir, language='en'):
     # for D139); anything not given prints as '-'. Sheets are numbered by group: 1-1, 1-2 ...
     sheet_info=dict(owner=raw.get('owner'),project=project.name,drawing_ref=project.drawing_prefix,
                     revision=project.revision,client=raw.get('client'),location=raw.get('location'),
-                    project_no=raw.get('project_no'),**issue)
+                    project_no=raw.get('project_no'),style=raw.get('drawing_style'),owner_details=raw.get('owner_details'),**issue)
     sheet_info['sheet_numbers']=_sheet_numbers(raw,pkg,detail_package,coordination)
     detail_package['sheet_info']=pkg['sheet_info']=sheet_info
     detail_package['sheet_numbers']=sheet_info['sheet_numbers']
@@ -129,9 +138,14 @@ def generate(raw, approval_lookup, output_dir, language='en'):
         export_architectural_dxf(pkg,str(candidate))
         detail_package['view_transforms']=pkg.get('view_transforms',{})
         doc=ezdxf.readfile(candidate)
+        dq=raw.get('drawing_style')=='DQ'
+        if dq:  # company house style: highlighted elevations, parts layouts, notes (house_style_dq)
+            import house_style_dq
+            house_style_dq.build_sheets(doc,pkg,detail_package)
         annotate(doc, coordination, detail_package['sheet_info'])
         annotate_package(doc, detail_package)
         annotate_numbering(doc, detail_package)
+        if dq:house_style_dq.finish_sheets(doc,detail_package)
         # General drafting rules (drafting_standards/standards.json): line widths, linetypes,
         # thin hatches, metric units, no-plot layers.
         from drafting_standards import apply as apply_drafting_standards, audit as audit_drafting

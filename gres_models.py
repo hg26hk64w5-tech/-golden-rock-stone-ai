@@ -127,6 +127,8 @@ class GresProjectSubmission(Strict):
     project_no: Optional[str] = Field(default=None, max_length=80)
     sheet_group: Optional[int] = Field(default=None, ge=1, le=99)
     materials: Optional[List[Dict[str, Any]]] = None
+    drawing_style: Optional[Literal["DQ"]] = None
+    owner_details: Optional[List[str]] = None
     drawing_prefix: str = Field(default="GR-SD", max_length=80)
     metadata: Dict[str, Any] = Field(default_factory=dict)
     approval_id: str = Field(min_length=1)

@@ -51,9 +51,10 @@ class Units(unittest.TestCase):
 
 
 class Elevations(unittest.TestCase):
+    """Default (GRES) sheet set with the D139 project data."""
     @classmethod
     def setUpClass(cls):
-        raw = apply_profile(base_fixture(), D139)
+        raw = apply_profile(base_fixture(), dict(D139, drawing_style=None))
         cls.r, cls.doc = build(raw)
 
     def test_chain_dimensions_close_on_the_overall(self):
@@ -155,6 +156,76 @@ class Profiles(unittest.TestCase):
         self.assertTrue(validate_profile(dict(fixing_components=dict(value=['A'], verified=False, source='S'))))
         with self.assertRaises(ValueError):
             load_profile('../etc')
+
+
+class KhalilStyle(unittest.TestCase):
+    """drawing_style DQ: the sheet set and title strip of DQ-26-801, drawn from project data."""
+    @classmethod
+    def setUpClass(cls):
+        cls.raw = apply_profile(base_fixture(), D139)
+        cls.r, cls.doc = build(cls.raw)
+        cls.numbers = cls.r['detail_package']['sheet_numbers']
+
+    def test_package_order_like_khalil(self):
+        self.assertEqual(self.r['status'], 'CAD_GENERATED')
+        self.assertTrue(self.r['drafting_audit']['passed'], self.r['drafting_audit']['findings'])
+        self.assertTrue(self.r['method_audit']['passed'], self.r['method_audit']['findings'])
+        n = self.numbers
+        self.assertEqual([n['HL-01'], n['HL-02'], n['PL-01'], n['PL-04']], ['1-1', '1-2', '1-3', '1-6'])
+        names = [l.name for l in self.doc.layouts]
+        self.assertFalse([x for x in names if x.startswith('SD-')])
+        for x in ('HL-01', 'HL-02', 'PL-01', 'PL-02', 'PL-03', 'PL-04', 'NT-01', 'DT-001', 'FX-01', 'SN-01'):
+            self.assertIn(x, names)
+
+    def test_title_strip_on_every_sheet(self):
+        for lay in self.doc.layouts:
+            if lay.name in ('Model', 'Layout1'):
+                continue
+            self.assertEqual((lay.dxf.paper_width, lay.dxf.paper_height), (420, 297))
+            t = texts(lay)
+            for label in ('PROJECT TITLE:', 'LOCATION:', 'CLIENT :', 'SHEET TITLE :', 'SHEET NO.:', 'Rev.:', 'Date:', 'Project no.:'):
+                self.assertIn(label, t, (lay.name, label))
+            self.assertIn('DOUBLE Q', t)
+            self.assertIn(self.numbers[lay.name], t)
+            self.assertIn('DQ-26-801', t)
+            self.assertTrue(any(x.startswith('STATUS: S0 WIP') for x in t), lay.name)
+            frames = sorted(tuple(round(c, 1) for p in e.get_points() for c in p[:2])
+                            for e in lay.query('LWPOLYLINE[layer=="GR-BORDER"]') if len(e) == 4)
+            self.assertIn((5.0, 5.0, 415.0, 5.0, 415.0, 291.7, 5.0, 291.7), frames)
+
+    def test_parts_layout(self):
+        lay = self.doc.layouts.get('PL-01')
+        t = texts(lay)
+        self.assertIn('PART 1', t)
+        self.assertTrue(any(x.endswith('SQM') for x in t))
+        dims = [float(x.dxf.text) for x in lay.query('TEXT[layer=="GR-DIMS"]') if round(x.dxf.rotation) % 360 == 0]
+        overall = max(dims)
+        self.assertAlmostEqual(sum(dims) - overall, overall)            # chain closes on the overall (cm)
+        marks = [x.dxf.text for x in lay.query('TEXT[layer=="GR-PANEL-MARK"]')]
+        self.assertTrue(marks and all(m.startswith('ST-') for m in marks))
+
+    def test_highlighted_elevations(self):
+        lay = self.doc.layouts.get('HL-01')
+        self.assertIn('FRONT ELEVATION', texts(lay))
+        self.assertIn('REAR ELEVATION', texts(lay))
+        self.assertIn('LEGEND', texts(lay))
+        fills = [h for h in lay.query('HATCH[layer=="GR-MATERIAL"]') if len(h.paths) > 1]
+        self.assertEqual(len(fills), 2)                                    # one per elevation, openings left out
+        views = self.r['detail_package']['view_transforms']
+        for elev in ('A', 'B'):
+            x0, y0, x1, y1 = views[elev]['bbox']
+            self.assertEqual(views[elev]['sheet'], 'HL-01')
+        bubbles = [c.dxf.center for c in lay.query('CIRCLE')]
+        expected = [d for d in self.r['detail_package']['details'] if d.get('elevation') in ('A', 'B')]
+        self.assertEqual(len(bubbles), len(expected))
+        for c in bubbles:                                                  # every bubble outside its facade
+            self.assertFalse(any(v['bbox'][0] < c.x < v['bbox'][2] and v['bbox'][1] < c.y < v['bbox'][3]
+                                 for e, v in views.items() if v['sheet'] == 'HL-01'))
+
+    def test_default_style_unchanged_without_profile_style(self):
+        r, doc = build(base_fixture())
+        self.assertIn('SD-02', [l.name for l in doc.layouts])
+        self.assertNotIn('HL-01', [l.name for l in doc.layouts])
 
 
 if __name__ == '__main__':

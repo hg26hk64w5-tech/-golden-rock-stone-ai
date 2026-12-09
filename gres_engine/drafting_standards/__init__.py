@@ -348,7 +348,8 @@ def audit(doc, package: dict, s: Optional[dict] = None) -> Dict[str, object]:
                 target.append(f'{layout.name}: text "{txt[:40]}" {h:g} mm is not a lettering size')
         if layout.name != 'Layout1' and len(layout):
             texts = [t.dxf.text for t in layout.query('TEXT')]
-            if not all(any(x.startswith(k) for x in texts) for k in ('DWG NO: ', 'SHEET NO: ', 'STATUS: ')):
+            keys = ('SHEET NO.:', 'STATUS: ') if (package.get('sheet_info') or {}).get('style') == 'DQ' else ('DWG NO: ', 'SHEET NO: ', 'STATUS: ')
+            if not all(any(x.startswith(k) for x in texts) for k in keys):
                 findings.append(f'{layout.name}: title block (drawing number, sheet number, status) missing')
             numbers = (package.get('sheet_info') or {}).get('sheet_numbers')
             if numbers is not None and layout.name not in numbers:
