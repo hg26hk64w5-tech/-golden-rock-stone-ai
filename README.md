@@ -10,7 +10,9 @@ every `generate()`:
 
 - line width per layer class (cut stone 0.5, cut substrate/channel 0.35, beyond/by others 0.25, dimensions/leaders 0.18, extension and hatch lines 0.13, border 0.7); viewports never plot; ISO linetypes in mm (GR-CENTER, GR-HIDDEN, GR-PHANTOM); metric units; GR-ISO dimension style.
 - details drawn at a standard scale (1:5, 1:10 ...) chosen to fit, with annotation sized for that scale: labels 2.5 mm, titles 3.5 mm, notes 1.8 mm, dimensions 2.5 mm on paper; the scale is written under the detail and beside it.
-- `audit()` checks the detail sheets and blocks; a failure stops publication (`drafting_audit`). The older SD/CL/SN sheets are reported in `legacy_findings` (text below 1.8 mm or outside the lettering series) and do not block yet.
+- `audit()` checks every sheet (DT, SD, CL, SN, RFI): lettering sizes, line widths, standard detail scales, title block, content inside the paper. A failure stops publication (`drafting_audit`).
+- elevation sheets are A1 (they were drawn at A1 on an A3 page setup, so text printed at half size); elevations and the setting-out plan are at standard scales with the scale in the view title; panel IDs 1.8 mm where they fit (else see SN sheets); opening labels inside the opening.
+- every sheet has an ISO 7200 title block (owner, project, title, drawing number, revision, date, status, scale, drawn / checked / approved, type); checked and approved stay '-' until a person signs.
 - helpers: `choose_scale`, `text_height`, `format_level`, `grid_labels`, `drawing_number`, `general_notes`.
 
 ## Stone episodes of the Chinese facade course (v1.9)

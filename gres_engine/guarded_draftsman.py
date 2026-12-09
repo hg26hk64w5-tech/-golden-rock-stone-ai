@@ -76,8 +76,14 @@ def generate(raw, approval_lookup, output_dir, language='en'):
     geometry_qa=audit_panels(pkg,walls)
     if not geometry_qa['passed']:
         return dict(status='QA_FAILED',release_ready=False,geometry_qa=geometry_qa)
+    # Each view states its own standard scale; schematic detail diagrams are NTS.
     for sheet in pkg['sheet_contract']:
-        sheet['scale']='NTS - DRAFT'
+        sheet['scale']={'SD-04':'NTS - DIAGRAMS','SD-05':'-'}.get(sheet['sheet_no'],'AS SHOWN')
+    import datetime
+    # Title-block issue data (ISO 7200). Checked/approved stay '-' until a person signs.
+    issue=dict(date=datetime.date.today().isoformat(),status='S0 WIP - NOT FOR CONSTRUCTION',
+               drawn_by='GRES DRAFTSMAN',checked_by=None,approved_by=None,document_type='SHOP DRAWING - DRAFT')
+    pkg['issue']=issue
     # Legacy plan uses first wall only, not a reconstructed building plan.
     pkg['sheet_contract'][0]['title']='SCHEMATIC ONLY - PLAN UNRESOLVED'
     pkg['project_identity']['project_name']='DRAFT / '+project.name
@@ -85,6 +91,8 @@ def generate(raw, approval_lookup, output_dir, language='en'):
     coordination=build_register(raw)
     from project_details import compile_package, annotate_package, annotate_numbering
     detail_package=compile_package(raw, pkg)
+    detail_package['sheet_info']=dict(owner='GOLDEN ROCK MARBLE',project=project.name,drawing_ref=project.drawing_prefix,
+                                      revision=project.revision,**issue)
     add_section_rfis(coordination, detail_package)
     target=Path(output_dir)/f'{project.id}_{project.revision}_DRAFT.dxf'
     target.parent.mkdir(parents=True,exist_ok=True)
@@ -95,7 +103,7 @@ def generate(raw, approval_lookup, output_dir, language='en'):
         candidate=Path(stage)/'candidate.dxf'
         export_architectural_dxf(pkg,str(candidate))
         doc=ezdxf.readfile(candidate)
-        annotate(doc, coordination)
+        annotate(doc, coordination, detail_package['sheet_info'])
         annotate_package(doc, detail_package)
         annotate_numbering(doc, detail_package)
         # General drafting rules (drafting_standards/standards.json): line widths, linetypes,

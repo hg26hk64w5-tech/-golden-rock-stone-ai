@@ -154,10 +154,45 @@ class GeneratedDrawing(unittest.TestCase):
         for part in ('at 1:4.01, not a standard detail scale', 'GR-SECTION-STONE: line width 0.25 mm', '"TOO SMALL" 1.2 mm < 1.8'):
             self.assertIn(part, f)
 
-    def test_legacy_sheets_reported_not_blocking(self):
-        a = self.r['drafting_audit']
-        self.assertTrue(a['passed'])
-        self.assertIsInstance(a['legacy_findings'], list)
+    def test_every_sheet_follows_the_rules(self):
+        """Seen before: elevation sheets drawn at A1 on an A3 page setup (text printed at ~0.6 mm),
+        about 200 texts under 1.8 mm, no title block on detail / schedule sheets."""
+        for r in (self.r, self.rb):
+            self.assertEqual(r['drafting_audit']['findings'], [])
+            self.assertEqual(r['drafting_audit']['legacy_findings'], [])
+
+    def test_title_block_on_every_sheet(self):
+        for lay in self.docb.layouts:
+            if lay.name in ('Model', 'Layout1'):
+                continue
+            texts = [t.dxf.text for t in lay.query('TEXT')]
+            for field in ('DWG NO: ', 'REV: ', 'DATE: ', 'STATUS: ', 'SCALE: ', 'DRAWN: '):
+                self.assertTrue(any(t.startswith(field) for t in texts), (lay.name, field))
+            self.assertIn('STATUS: S0 WIP - NOT FOR CONSTRUCTION', texts)
+            self.assertTrue(any(t.startswith('CHECKED: -') or 'CHK: -' in t for t in texts), lay.name)  # never invented
+
+    def test_elevation_sheets_a1_at_standard_scale(self):
+        for name in ('SD-02', 'SD-03'):
+            lay = self.docb.layouts.get(name)
+            self.assertEqual((lay.dxf.paper_width, lay.dxf.paper_height), (841, 594))
+            titles = [t.dxf.text for t in lay.query('TEXT') if 'ELEVATION' in t.dxf.text and 'SCALE 1:' in t.dxf.text]
+            self.assertEqual(len(titles), 2)
+            for t in lay.query('TEXT[layer=="GR-PANEL-ID"]'):
+                self.assertGreaterEqual(t.dxf.height, 1.8)
+        self.assertTrue(any(t.dxf.text.startswith('STONE SETTING-OUT PLAN - SCALE 1:') for t in self.docb.layouts.get('SD-01').query('TEXT')))
+
+    def test_opening_label_inside_opening(self):
+        lay = self.docb.layouts.get('SD-02')
+        rects = [e for e in lay.query('LWPOLYLINE[layer=="GR-OPENING"]')]
+        labels = [t for t in lay.query('TEXT[layer=="GR-CALLOUT"]') if 'JAMB-HEAD-SILL' in t.dxf.text]
+        self.assertTrue(labels)
+        for t in labels:
+            p = t.dxf.insert
+            self.assertTrue(any(min(x for x, *_ in r.get_points()) < p.x < max(x for x, *_ in r.get_points()) and
+                                min(y for _, y, *_ in r.get_points()) < p.y < max(y for _, y, *_ in r.get_points()) for r in rects))
+
+    def test_snap_text_height(self):
+        self.assertEqual([ds.snap_text_height(h) for h in (1.15, 2.2, 2.7, 3.1, 4.5)], [1.8, 2.5, 2.5, 3.5, 5.0])
 
 
 if __name__ == '__main__':

@@ -121,6 +121,30 @@ def _stone_types(rows):
     return types
 
 
+TB_A3=(300,1,400,36)  # A3 title block: bottom right of the printable area (ISO 7200 fields), 7 rows x 5 mm
+
+
+def _a3_title_block(lay,package,title,scale):
+    """Compact ISO 7200 title block on A3 sheets. Values come from package['sheet_info'];
+    anything unknown prints as '-' (checked / approved stay '-' until a person signs)."""
+    from drafting_standards import title_block_fields
+    f=dict(title_block_fields(package.get('sheet_info',{}),lay.name,title,scale))
+    x0,y0,x1,y1=TB_A3;h=1.8;cw=(x1-x0)/2
+    lay.add_lwpolyline([(x0,y0),(x1,y0),(x1,y1),(x0,y1)],close=True,dxfattribs={'layer':'GR-BORDER'})
+    rows=[[f['LEGAL_OWNER']],['PROJECT: '+f['PROJECT']],[f['TITLE']],['DWG NO: '+f['DRAWING_NUMBER'],'REV: '+f['REVISION']],
+          ['STATUS: '+f['STATUS']],['DATE: '+f['DATE_OF_ISSUE'],'SCALE: '+f['SCALE']],
+          ['DRAWN: '+f['CREATED_BY'],'CHK: '+f['CHECKED_BY']+'  APP: '+f['APPROVED_BY']]]
+    for i,cells in enumerate(rows):
+        top=y1-i*5
+        if i:lay.add_line((x0,top),(x1,top),dxfattribs={'layer':'GR-BORDER'})
+        w=(x1-x0) if len(cells)==1 else cw
+        for j,text in enumerate(cells):
+            if j:lay.add_line((x0+cw,top),(x0+cw,top-5),dxfattribs={'layer':'GR-BORDER'})
+            n=int((w-2)/(h*1.05))
+            text=text if len(text)<=n else text[:n-3]+'...'
+            lay.add_text(text,height=h,dxfattribs={'insert':(x0+1+j*cw,top-3.4),'layer':'GR-TEXT'})
+
+
 def annotate_numbering(doc,package):
     """Stone mark under every panel id on the elevations + paginated stone schedule (SN-xx)."""
     if 'GR-PANEL-MARK' not in doc.layers:doc.layers.add('GR-PANEL-MARK',color=3)
@@ -133,19 +157,20 @@ def annotate_numbering(doc,package):
     cols=[('MARK',0),('MATERIAL',28),('T mm',58),('W x H mm',78),('EDGE WORK',125),('QTY',255),('AREA m2',275),('STATUS',305)]
     for page,start in enumerate(range(0,max(len(rows),1),per),1):
         lay=doc.layouts.new(f'SN-{page:02d}');lay.page_setup(size=(420,297),margins=(10,10,10,10))
+        _a3_title_block(lay,package,'STONE NUMBERING SCHEDULE','-')
         lay.add_text('STONE NUMBERING SCHEDULE',height=5,dxfattribs={'insert':(0,268),'layer':'GR-SECTION-NOTE'})
-        lay.add_text('NOT FOR ORDERING - SITE SURVEY AND APPROVAL PENDING',height=3,dxfattribs={'insert':(0,260),'layer':'GR-SECTION-RFI'})
-        lay.add_text('One mark per distinct material, thickness, size and edge work. Marks shown under each panel ID on the elevations.',height=2.2,dxfattribs={'insert':(0,254)})
+        lay.add_text('NOT FOR ORDERING - SITE SURVEY AND APPROVAL PENDING',height=3.5,dxfattribs={'insert':(0,260),'layer':'GR-SECTION-RFI'})
+        lay.add_text('One mark per distinct material, thickness, size and edge work. Marks shown under each panel ID on the elevations.',height=2.5,dxfattribs={'insert':(0,254)})
         y=244
-        for name,x in cols:lay.add_text(name,height=2.6,dxfattribs={'insert':(x+1,y)})
+        for name,x in cols:lay.add_text(name,height=2.5,dxfattribs={'insert':(x+1,y)})
         lay.add_line((0,y-2),(400,y-2));y-=9
         for r in rows[start:start+per]:
             vals=[r['mark'],r['material'],f"{r['thickness_mm']:g}",f"{r['width_mm']:g} x {r['height_mm']:g}",
                   ', '.join(r['edge_work']) or 'FACE ONLY',str(r['quantity']),f"{r['area_m2']:.2f}",'DRAFT']
-            for (name,x),val in zip(cols,vals):lay.add_text(val,height=2.4,dxfattribs={'insert':(x+1,y)})
+            for (name,x),val in zip(cols,vals):lay.add_text(val,height=2.5,dxfattribs={'insert':(x+1,y)})
             lay.add_line((0,y-2.5),(400,y-2.5),dxfattribs={'color':8});y-=9
         if start+per>=len(rows):
-            lay.add_text(f"TOTAL: {sum(r['quantity'] for r in rows)} panels, {sum(r['area_m2'] for r in rows):.2f} m2 face area (no waste, returns or copings)",height=2.6,dxfattribs={'insert':(0,y-4)})
+            lay.add_text(f"TOTAL: {sum(r['quantity'] for r in rows)} panels, {sum(r['area_m2'] for r in rows):.2f} m2 face area (no waste, returns or copings)",height=2.5,dxfattribs={'insert':(0,y-4)})
 
 
 def _fixing_values(fix):
@@ -624,6 +649,7 @@ def annotate_package(doc, package):
     for i,d in enumerate(package['details']):
         if i%PER_SHEET==0:
             sheet=doc.layouts.new(f'DT-{i//PER_SHEET+1:03d}');sheet.page_setup(size=(420,297),margins=(10,10,10,10))
+            _a3_title_block(sheet,package,'DETAIL SECTIONS - U-CHANNEL INTERFACES','AS SHOWN')
             sheet.add_text('U-CHANNEL INTERFACES / COORDINATION DRAFT',height=5,dxfattribs={'insert':(0,272),'layer':'GR-SECTION-NOTE'})
             sheet.add_text('HDG STEEL / NO SECONDARY FRAME / NOT FOR CONSTRUCTION',height=2.5,dxfattribs={'insert':(0,266),'layer':'GR-SECTION-RFI'})
             sheet.add_text('Black: stone | Red: U-channel | Green: frame envelope | Cyan: waterproofing | Magenta: sealant/RFI',height=1.8,dxfattribs={'insert':(0,261)})
@@ -635,6 +661,7 @@ def annotate_package(doc, package):
         title=f"{d['view']} | {d['side']} | {d['opening_id']}"
         sheet.add_mtext(title,dxfattribs={'insert':(x+4,y+H-4),'width':290,'char_height':3.5})
         sheet.add_text(d['id'],height=1.8,dxfattribs={'insert':(x+4,y+H-11)})
+        summary=[]
         if d['missing']:
             sheet.add_mtext('RFI - GEOMETRY WITHHELD\\P'+', '.join(d['missing']),dxfattribs={'insert':(x+5,y+H-22),'width':380,'char_height':2.5,'layer':'GR-SECTION-RFI'})
         else:
@@ -653,9 +680,10 @@ def annotate_package(doc, package):
                 if 'sill_fall_mm' in v:summary.append(f"Fall: {v['sill_fall_mm']:g} mm outward")
                 if 'threshold_level_mm' in v:summary.append(f"Threshold level: {v['threshold_level_mm']:g} mm")
             if v.get('insulation_mm'):summary.append(f"Rockwool: {v['insulation_mm']:g} mm")
-            for n,line in enumerate(summary):sheet.add_text(line,height=2.5,dxfattribs={'insert':(x+300,y+H-20-n*7)})
-            sheet.add_text(scale_label(scale_n),height=2.5,dxfattribs={'insert':(x+300,y+11)})
-        sheet.add_text('Fixing connections / edge machining: design pending',height=1.8,dxfattribs={'insert':(x+300,y+5),'layer':'GR-SECTION-RFI'})
+            summary.append(scale_label(scale_n))
+            for n,line in enumerate(summary):sheet.add_text(line,height=2.5,dxfattribs={'insert':(x+300,y+H-20-n*6)})
+        # right column stays clear of the title block in the bottom-right corner
+        sheet.add_text('Fixing connections / edge machining: design pending',height=1.8,dxfattribs={'insert':(x+300,y+H-20-len(summary)*6),'layer':'GR-SECTION-RFI'})
         px,py=d['point_mm'];side=d['side'];dx=-150 if side=='JAMB_LEFT' or d.get('corner_position')=='LEFT' else 150
         dy=100 if side=='HEAD' else (-140 if side in ('SILL','THRESHOLD','BASE','WALL_BASE') else 80)
         layer='GR-SECTION-RFI' if d['missing'] else 'GR-SECTION-LINK'
@@ -664,11 +692,12 @@ def annotate_package(doc, package):
     # Referenced face panel list shares the exact panel IDs and dimensions drawn by the engine.
     for start in range(0,len(package['panels']),25):
         lay=doc.layouts.new(f'CL-{start//25+1:03d}');lay.page_setup(size=(420,297),margins=(10,10,10,10))
-        lay.add_text('FACE PANEL SCHEDULE - DRAFT / NOT FOR CUTTING',height=4,dxfattribs={'insert':(10,274),'layer':'GR-SECTION-RFI'})
-        lay.add_text('ID | WALL | WIDTH x HEIGHT x THICKNESS mm | QTY | AREA m2',height=3,dxfattribs={'insert':(10,261)})
+        _a3_title_block(lay,package,'FACE PANEL SCHEDULE','-')
+        lay.add_text('FACE PANEL SCHEDULE - DRAFT / NOT FOR CUTTING',height=5,dxfattribs={'insert':(10,274),'layer':'GR-SECTION-RFI'})
+        lay.add_text('ID | WALL | WIDTH x HEIGHT x THICKNESS mm | QTY | AREA m2',height=3.5,dxfattribs={'insert':(10,261)})
         for n,row in enumerate(package['panels'][start:start+25]):
             # IDs/materials are available verbatim in JSON; bound long CAD labels to cell width.
             label=f"{row['panel_id']} | {row['wall_id']} | {row['width_mm']:.3f} x {row['height_mm']:.3f} x {row['thickness_mm']:g} | 1 | {row['area_m2']:.6f}"
-            lay.add_mtext(label,dxfattribs={'insert':(10,250-n*8),'width':385,'char_height':2.4})
+            lay.add_mtext(label,dxfattribs={'insert':(10,250-n*8),'width':385,'char_height':2.5})
         lay.add_text('Face panels only. Returns / copings / grooves / waste excluded.',height=2.5,dxfattribs={'insert':(10,29)})
         lay.add_text('Saw compensation and separate horizontal/vertical joints require review.',height=2.5,dxfattribs={'insert':(10,19),'layer':'GR-SECTION-RFI'})

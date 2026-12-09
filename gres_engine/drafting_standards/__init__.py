@@ -134,6 +134,27 @@ def drawing_number(project: str, originator: str, volume: str, level: str, doc_t
     return dn
 
 
+def snap_text_height(h: float, s: Optional[dict] = None) -> float:
+    """Nearest standard lettering height, never below the minimum (ISO 3098)."""
+    s = s or load()
+    series = s['lettering']['heights_mm']
+    if not isinstance(h, (int, float)) or not math.isfinite(h) or h <= 0:
+        raise ValueError('text height must be a positive number')
+    return min(series, key=lambda x: (abs(x - max(h, s['lettering']['minimum_mm'])), x))
+
+
+def title_block_fields(info: dict, sheet_no: str, title: str, scale: str, s: Optional[dict] = None) -> List[tuple]:
+    """ISO 7200 data fields for one sheet. Unknown values are shown as '-', never invented."""
+    s = s or load()
+    v = lambda k: (str(info.get(k)).strip() or '-') if info.get(k) not in (None, '') else '-'
+    ref = info.get('drawing_ref')
+    return [('LEGAL_OWNER', v('owner')), ('PROJECT', v('project')), ('TITLE', title or '-'),
+            ('DRAWING_NUMBER', f'{ref}-{sheet_no}' if ref else sheet_no), ('REVISION', v('revision')),
+            ('DATE_OF_ISSUE', v('date')), ('STATUS', v('status')), ('SCALE', scale or '-'), ('SHEET', sheet_no),
+            ('CREATED_BY', v('drawn_by')), ('CHECKED_BY', v('checked_by')), ('APPROVED_BY', v('approved_by')),
+            ('DOCUMENT_TYPE', v('document_type'))]
+
+
 def general_notes(s: Optional[dict] = None) -> List[str]:
     s = s or load()
     return list(s['general_notes'])
@@ -262,12 +283,22 @@ def audit(doc, package: dict, s: Optional[dict] = None) -> Dict[str, object]:
         paper = (round(layout.dxf.paper_width), round(layout.dxf.paper_height))
         if paper not in sizes and paper[::-1] not in sizes:
             findings.append(f'{layout.name}: paper {paper} is not an ISO A size')
-        target = findings if layout.name.startswith('DT-') else legacy
-        for t in layout.query('TEXT'):
-            if t.dxf.height < minimum - 1e-6:
-                target.append(f'{layout.name}: text "{t.dxf.text[:40]}" {t.dxf.height:g} mm < {minimum} mm')
-            elif not _in_series(t.dxf.height, series):
-                target.append(f'{layout.name}: text "{t.dxf.text[:40]}" {t.dxf.height:g} mm is not a lettering size')
+        target = legacy if layout.name in ('Layout1',) else findings
+        for t in list(layout.query('TEXT')) + list(layout.query('MTEXT')):
+            h = t.dxf.height if t.dxftype() == 'TEXT' else t.dxf.char_height
+            txt = t.dxf.text if t.dxftype() == 'TEXT' else t.text
+            if h < minimum - 1e-6:
+                target.append(f'{layout.name}: text "{txt[:40]}" {h:g} mm < {minimum} mm')
+            elif not _in_series(h, series):
+                target.append(f'{layout.name}: text "{txt[:40]}" {h:g} mm is not a lettering size')
+        if layout.name != 'Layout1' and len(layout):
+            texts = [t.dxf.text for t in layout.query('TEXT')]
+            if not any(x.startswith('DWG NO: ') for x in texts) or not any(x.startswith('STATUS: ') for x in texts):
+                findings.append(f'{layout.name}: title block (drawing number, status) missing')
+            ext_x = max((t.dxf.insert.x for t in layout.query('TEXT')), default=0)
+            ext_y = max((t.dxf.insert.y for t in layout.query('TEXT')), default=0)
+            if ext_x > layout.dxf.paper_width or ext_y > layout.dxf.paper_height:
+                findings.append(f'{layout.name}: content beyond the {layout.dxf.paper_width:g} x {layout.dxf.paper_height:g} paper')
         if not layout.name.startswith('DT-'):
             continue
         for ins in layout.query('INSERT'):
