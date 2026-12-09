@@ -1,7 +1,7 @@
 # Golden Rock Stone AI v1.7.0
 
 Status (8 Dec 2026): app 1.7.0 with login/roles (see the v1.7.0 section at the end), plus the
-GRES shop-drawing work listed below. Suite: 167 tests (`python -m unittest discover`) + 93 GRES
+GRES shop-drawing work listed below. Suite: 167 tests (`python -m unittest discover`) + 127 GRES
 engine tests (`python -m unittest discover -s gres_engine`), all passing. Everything is still a
 coordination draft: no fabrication or ordering release. Known gaps measured against the
 reference videos and supplier set: `WEAKNESSES_REVIEW_AR.md`.
@@ -37,6 +37,14 @@ reference videos and supplier set: `WEAKNESSES_REVIEW_AR.md`.
   position_mm, joint_mm, backer_rod_mm, sealant_depth_mm, sealant, waterproofing}`. The joint
   must sit on a panel joint line; backer rod larger than the joint and fitting behind the
   sealant within the stone; one channel each side, none across the joint.
+- **Stone edge groove and anchor**: `wall.edge_fixing = {groove_width_mm, groove_depth_mm,
+  anchor_thickness_mm, anchor_engagement_mm, adhesive}`. The typical vertical section then draws
+  the adhesive-filled groove in each stone edge and one anchor blade per joint engaging the
+  stone below and above (support at the panel bottom, restraint at its top), plus an enlarged
+  joint detail (EDGE_FIXING). Hold `EDGE_AND_GROOVE_DESIGN_PENDING` becomes
+  `ANCHOR_CAPACITY_PENDING`. RFIs: blade wider than the groove or deeper than it
+  (`ANCHOR_GROOVE_CONFLICT`), groove >= t/2 (`GROOVE_STONE_CONFLICT`), blade not passing the
+  joint (`ANCHOR_JOINT_CONFLICT`). Warnings: groove < 15 mm deep, anchor < 3 mm.
 - **Reference-video rules as code** (`gres_engine/facade_rules.py`): 23 rules citing video and
   time. Non-blocking warnings in `facade_review.warnings` (base / top closure missing, stone
   < 25 mm, panels > 800 mm wide or > 1 m2); weights per panel / stone type / total only from a
@@ -119,7 +127,7 @@ Enter the verified width and height of one solid wall segment, choose the system
 
 ## Verification
 
-Current (8 Dec 2026): 167 + 93 GRES engine tests pass; CI (`.github/workflows/gres.yml`) runs
+Current (8 Dec 2026): 167 + 127 GRES engine tests pass; CI (`.github/workflows/gres.yml`) runs
 both. The paragraphs below are the historical v1.4/v1.5 record.
 
 61 tests passed, zero skipped, using the actual supplied fixtures/AR-509.pdf and real FastAPI TestClient (see test-results.txt; this is the v1.4 merge run, reproduced independently by a second review pass using direct calls into cladding.py/drawing_engine.py against the same fixture and assertions, since a real FastAPI install was unavailable in that review environment). JavaScript syntax passed. White interface and module inputs checked in a local browser. Tests include PDF/ZIP processing, correct sheet numbering, natural-stone filtering (ECLM-01 is not a proposed stone zone), archive failures/limits, variable wall widths, separate channel layers, and 30mm survey setting-out.

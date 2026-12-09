@@ -79,6 +79,10 @@ RULES = [
          'TOP_CLOSURE_DETAIL_MISSING: every wall needs a top closure (crown, coping or parapet) detail.'),
     Rule('C-TYPICAL', 'CHECK', 'CW_COURSE', 'ep. 10-11',
          'TYPICAL_SECTIONS_MISSING: the typical vertical and horizontal sections fix the build-up; every other detail follows them.'),
+    Rule('C-GROOVE-DEPTH', 'CHECK', 'CW_COURSE', 'ep. 11',
+         'GROOVE_SHALLOWER_THAN_15MM: short-slot grooves are at least 15 mm deep in that practice; confirm with the engineer.'),
+    Rule('C-ANCHOR-THICK', 'CHECK', 'CW_COURSE', 'ep. 11',
+         'ANCHOR_THINNER_THAN_3MM: stainless anchors at least 3 mm (aluminium 4 mm) in that practice; confirm with the engineer.'),
     Rule('C-THIN', 'CHECK', 'CW_COURSE', 'ep. 10-11',
          'STONE_THINNER_THAN_25MM: external dry-fixed stone below 25 mm needs the engineer\'s explicit acceptance.'),
     Rule('C-WIDE', 'CHECK', 'CW_COURSE', 'ep. 12',
@@ -125,6 +129,12 @@ def review(raw, detail_package):
             warnings.append(_warn('C-TYPICAL', w['id']))
         if 'WALL_CROWN' not in have:
             warnings.append(_warn('C-TOP', w['id']))
+        ef = w.get('edge_fixing') if isinstance(w.get('edge_fixing'), dict) else {}
+        num = lambda f: ef[f]['value'] if isinstance(ef.get(f), dict) and ef[f].get('verified') is True and isinstance(ef[f].get('value'), (int, float)) else None
+        if num('groove_depth_mm') is not None and num('groove_depth_mm') < 15:
+            warnings.append(_warn('C-GROOVE-DEPTH', w['id'], f"{num('groove_depth_mm'):g} mm"))
+        if num('anchor_thickness_mm') is not None and num('anchor_thickness_mm') < 3:
+            warnings.append(_warn('C-ANCHOR-THICK', w['id'], f"{num('anchor_thickness_mm'):g} mm"))
         if w.get('stone_thickness_mm', 0) < 25:
             warnings.append(_warn('C-THIN', w['id'], f"{w['stone_thickness_mm']:g} mm"))
     for wall_id in sorted({p['wall_id'] for p in detail_package['panels']}):
