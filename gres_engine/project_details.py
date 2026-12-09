@@ -638,6 +638,30 @@ def _label(block,target,text,anchor,height=LABEL_H,right=False):
     t.set_placement((tx+3*k,ty-height/2),align=TextEntityAlignment.RIGHT if right else TextEntityAlignment.LEFT)
 
 
+def _uncrossed(targets,slots):
+    """Assign label slots to leader targets so that no two leaders cross: start from the given
+    order and swap any crossing pair. A swap uncrosses that pair and shortens the total leader
+    length, so the loop ends. targets/slots are paired by index; returns the reordered slots."""
+    def orient(a,b,c):return (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])
+    def cross(p1,p2,q1,q2):
+        return orient(q1,q2,p1)*orient(q1,q2,p2)<-1e-9 and orient(p1,p2,q1)*orient(p1,p2,q2)<-1e-9
+    slots=list(slots)
+    for _ in range(len(slots)**2+1):
+        hit=next(((i,j) for i in range(len(slots)) for j in range(i+1,len(slots))
+                  if cross(targets[i],slots[i],targets[j],slots[j])),None)
+        if not hit:break
+        i,j=hit;slots[i],slots[j]=slots[j],slots[i]
+    return slots
+
+
+def _stack(block,ordered,lx,top,step,height=LABEL_H,right=False):
+    """Labels in a column at lx, from top down, leaders uncrossed (see _uncrossed)."""
+    k=-1 if right else 1
+    targets=[t for t,_ in ordered];elbows=[(lx-12*k,top-n*step) for n in range(len(ordered))]
+    for (target,text),(ex,ey) in zip(ordered,_uncrossed(targets,elbows)):
+        _label(block,target,text,(lx,ey),height=height,right=right)
+
+
 TITLES={'JAMB_LEFT':'SECTION: TYPICAL {k} JAMB DETAIL (LEFT)','JAMB_RIGHT':'SECTION: TYPICAL {k} JAMB DETAIL (RIGHT)',
         'HEAD':'SECTION: TYPICAL {k} HEAD DETAIL','SILL':'SECTION: TYPICAL WINDOW SILL DETAIL',
         'THRESHOLD':'SECTION: TYPICAL DOOR THRESHOLD DETAIL','BASE':'SECTION: TYPICAL BASE DETAIL',
@@ -663,7 +687,7 @@ def _title_bubble(block,d,k=1.0):
     block.add_line((ext.extmin.x+2,ty),(ext.extmin.x+2*r+2,ty),dxfattribs={'layer':'GR-SECTION-TITLE'})
     block.add_line((ext.extmin.x+r+2,ty-r),(ext.extmin.x+r+2,ty+r),dxfattribs={'layer':'GR-SECTION-TITLE'})
     block.add_text(section_title(d),height=TITLE_H*k,dxfattribs={'layer':'GR-SECTION-TITLE','insert':(ext.extmin.x+2*r+10,ty+2*k)})
-    block.add_text('NTS - DIMENSIONS FROM VERIFIED PROJECT DATA ONLY',height=LABEL_H*.8*k,dxfattribs={'layer':'GR-SECTION-TITLE','insert':(ext.extmin.x+2*r+10,ty-14*k)})
+    block.add_text('NTS - DIMENSIONS FROM VERIFIED PROJECT DATA ONLY',height=LABEL_H*k,dxfattribs={'layer':'GR-SECTION-TITLE','insert':(ext.extmin.x+2*r+10,ty-14*k)})
 
 
 def _channel(block,cx,y_open,y_web,v,bolt_to=-60):
@@ -726,12 +750,12 @@ def draw_corner(block,d):
             band=sw([(a,1),(b,1),(b,1+ins),(a,1+ins)])
             block.add_lwpolyline(band,close=True,dxfattribs={'layer':'GR-SECTION-INSULATION'});_fill(block,band,'GR-SECTION-INSULATION',51)
     # verified dimensions only
-    _dim(block,(-L+30,cav),(-L+30,T),(-L-25,0),90)
-    _dim(block,(-L+30,0),(-L+30,cav),(-L-25,0),90)
-    _dim(block,(cav,-L+30),(T,-L+30),(0,-L-25))
-    _dim(block,(cx-cw/2,y_web),(cx+cw/2,y_web),(0,T+30))
+    _dim(block,(-L+30,cav),(-L+30,T),(-L-25,0),90,k=K)
+    _dim(block,(-L+30,0),(-L+30,cav),(-L-25,0),90,k=K)
+    _dim(block,(cav,-L+30),(T,-L+30),(0,-L-25),k=K)
+    _dim(block,(cx-cw/2,y_web),(cx+cw/2,y_web),(0,T+30),k=K)
     if d['corner_joint']=='5MM_THEN_45_BIRDS_MOUTH':
-        _dim(block,(T-BIRDS_MOUTH_NOSE_MM,T),(T,T),(0,T+30))
+        _dim(block,(T-BIRDS_MOUTH_NOSE_MM,T),(T,T),(0,T+30),k=K)
     # labels: leg A items on the left (right-aligned), the corner joint on the right
     labels=[((-L*.6,-120),'SUBSTRATE: '+str(d.get('substrate') or 'PER PROJECT')),
             ((-L*.85,1),'WATERPROOFING: '+d.get('specs',{}).get('waterproofing','RFI')),
@@ -741,8 +765,7 @@ def draw_corner(block,d):
     if ins:labels.append(((-L*.9,1+ins/2),f"ROCKWOOL {ins:g} MM"))
     ys=[p[1] for p,_ in labels];top,bottom=max(ys)+60,min(ys)-20
     step=(top-bottom)/max(len(labels)-1,1);lx=-L-90
-    for n,(target,text) in enumerate(sorted(labels,key=lambda l:-l[0][1])):
-        _label(block,target,text,(lx,top-n*step),height=LABEL_H*K,right=True)
+    _stack(block,list(sorted(labels,key=lambda l:(-l[0][1],l[0][0]))),lx,top,step,height=LABEL_H*K,right=True)
     _label(block,((cav+T)/2,(cav+T)/2),'CORNER JOINT: '+corner_joint_text(d),(T+10,T+110),height=LABEL_H*K,right=True)
     _title_bubble(block,d,K)
 
@@ -791,28 +814,27 @@ def draw_internal_corner(block,d):
             for band in ([(a,-1),(b,-1),(b,-1-ins),(a,-1-ins)],sw([(a,-1),(b,-1),(b,-1-ins),(a,-1-ins)])):
                 block.add_lwpolyline(band,close=True,dxfattribs={'layer':'GR-SECTION-INSULATION'});_fill(block,band,'GR-SECTION-INSULATION',51)
     # verified dimensions
-    _dim(block,(-L+30,-T),(-L+30,-cav),(-L-25,0),90)
-    _dim(block,(-L+30,-cav),(-L+30,0),(-L-25,0),90)
-    _dim(block,(-T,-L+30),(-cav,-L+30),(0,-L-25))
-    _dim(block,(cx-cw/2,-(cav-clr-cd)),(cx+cw/2,-(cav-clr-cd)),(0,60))
+    _dim(block,(-L+30,-T),(-L+30,-cav),(-L-25,0),90,k=K)
+    _dim(block,(-L+30,-cav),(-L+30,0),(-L-25,0),90,k=K)
+    _dim(block,(-T,-L+30),(-cav,-L+30),(0,-L-25),k=K)
+    _dim(block,(cx-cw/2,-(cav-clr-cd)),(cx+cw/2,-(cav-clr-cd)),(0,60),k=K)
     labels=[((-L*.6,120),'SUBSTRATE: '+str(d.get('substrate') or 'PER PROJECT')),
             ((-L*.85,-1),'WATERPROOFING: '+d.get('specs',{}).get('waterproofing','RFI')),
             (ch_t,f"U-CHANNEL {cw:g} x {cd:g} x {v['channel_gauge_mm']:g}"),
             (nut_t,'SPRING NUT + BOLT - DESIGN PENDING'),
             ((-L*.3,-cav-t/2),f"STONE CLADDING {t:g} MM")]
     if ins:labels.append(((-L*.9,-1-ins/2),f"ROCKWOOL {ins:g} MM"))
-    corner=(-(cav+T)/2,-(cav+T)/2)
+    corner=(-(cav+3*T)/4,-(cav+3*T)/4)   # on the mitre near the stone face, clear of the channel leader
     if d['corner_joint']=='BUTT_JOINT':
         j=v['joint_mm']
         gap=((-(T+cav)/2,-T-j/2) if d['running_leg']=='THIS_WALL' else (-T-j/2,-(T+cav)/2))
         a,b=((-T,-T-j),(-T,-T)) if d['running_leg']=='THIS_WALL' else ((-T-j,-T),(-T,-T))
-        _dim(block,a,b,(-T-60,0),90) if d['running_leg']=='THIS_WALL' else _dim(block,a,b,(0,-T-60))
+        _dim(block,a,b,(-T-60,0),90,k=K) if d['running_leg']=='THIS_WALL' else _dim(block,a,b,(0,-T-60),k=K)
         corner=gap
         labels.append((gap,'SEALANT: '+d['specs']['sealant']))
     ys=[p[1] for p,_ in labels];top,bottom=max(ys)+60,min(ys)-20
     step=(top-bottom)/max(len(labels)-1,1);lx=-L-90
-    for n,(target,text) in enumerate(sorted(labels,key=lambda l:-l[0][1])):
-        _label(block,target,text,(lx,top-n*step),height=LABEL_H*K,right=True)
+    _stack(block,list(sorted(labels,key=lambda l:(-l[0][1],l[0][0]))),lx,top,step,height=LABEL_H*K,right=True)
     _label(block,corner,'CORNER JOINT: '+corner_joint_text(d),(-T-40,-L-140),height=LABEL_H*K,right=True)
     _title_bubble(block,d,K)
 
@@ -826,7 +848,7 @@ def draw_typical(block,d):
     if not bk:clr=v['channel_clearance_mm'];cw=v['channel_width_mm'];cd=v['channel_depth_mm']
     vert=d['side']=='TYPICAL_VERTICAL';T=cav+t
     j=v['horizontal_joint_mm'] if vert else v['vertical_joint_mm']
-    S=v['stone_size_mm'];nb=max(120,S*.3,1.6*v.get('bracket_leg_mm',0)+20);K=2.0 if vert else 1.6;k=1.8   # nb: neighbour panels shown cropped
+    S=v['stone_size_mm'];nb=max(120,S*.3,1.6*v.get('bracket_leg_mm',0)+20);K=2.0 if vert else 1.6;k=2.2 if vert else 1.8   # nb: neighbour panels shown cropped
     x0,x1=-j-nb,S+j+nb
     n_start=len(block)
     sub=[(x0-40,0),(x1+40,0),(x1+40,150),(x0-40,150)]
@@ -970,15 +992,13 @@ def draw_typical(block,d):
         labels=[(R(p),txt) for p,txt in labels]
         ys=[p[1] for p,_ in labels];top,bottom=max(ys)+40,min(ys)-40
         step=(top-bottom)/max(len(labels)-1,1);lx=T+260
-        for n,(target,text) in enumerate(sorted(labels,key=lambda l:-l[0][1])):
-            _label(block,target,text,(lx,top-n*step),height=LABEL_H*K)
+        _stack(block,list(sorted(labels,key=lambda l:(-l[0][1],-l[0][0]))),lx,top,step,height=LABEL_H*K)
     else:
         for p1,p2,base,*ang in dims:_dim(block,p1,p2,base,*ang,k=k)
         # labels stacked on the right, ordered by target height then x, so leaders do not cross
         labels.sort(key=lambda l:(-l[0][1],-l[0][0]))
         top,bottom=150,-T-160;step=(top-bottom)/max(len(labels)-1,1);lx=x1+260
-        for n,(target,text) in enumerate(labels):
-            _label(block,target,text,(lx,top-n*step),height=LABEL_H*K)
+        _stack(block,list(labels),lx,top,step,height=LABEL_H*K)
         if bk:block.add_text('SECTION AT A HORIZONTAL JOINT (BRACKET LEVEL)',height=LABEL_H*K,
                              dxfattribs={'layer':'GR-SECTION-LABEL','insert':(x0-40,-T-160-LABEL_H*K*2)})
     _title_bubble(block,d,K)
@@ -1053,8 +1073,7 @@ def draw_movement_joint(block,d):
     labels.sort(key=lambda l:(-l[0][1],-l[0][0]))
     ys=[p[1] for p,_ in labels];top,bottom=max(ys)+40,min(ys)-60
     step=(top-bottom)/max(len(labels)-1,1)
-    for n,(target,text) in enumerate(labels):
-        _label(block,target,text,(lx,top-n*step),height=LABEL_H*K)
+    _stack(block,list(labels),lx,top,step,height=LABEL_H*K)
     _title_bubble(block,d,K)
 
 
@@ -1111,11 +1130,10 @@ def draw_edge_fixing(block,d):
             ((-j/2,-T+2),f"HORIZONTAL JOINT {j:g} MM"),
             ((-j-E*.5,-cav-t*.3),'STONE CLADDING (LOWER)')]
     labels=[(R(p),txt) for p,txt in labels]
-    labels.sort(key=lambda l:-l[0][1])
+    labels.sort(key=lambda l:(-l[0][1],-l[0][0]))   # ties: the target nearer the text takes the upper slot
     ys=[p[1] for p,_ in labels];top,bottom=max(ys)+15,min(ys)-15
     step=(top-bottom)/max(len(labels)-1,1);lx=T+60
-    for n,(target,text) in enumerate(labels):
-        _label(block,target,text,(lx,top-n*step),height=LABEL_H*K*0.45)
+    _stack(block,list(labels),lx,top,step,height=LABEL_H*K*0.45)
     _title_bubble(block,d,0.45)
 
 
@@ -1161,11 +1179,10 @@ def draw_fire_stop(block,d):
             ((-D*.5,200),'SLAB EDGE'),
             ((lo*.8,-1),'WATERPROOFING: '+sp['waterproofing']),
             ((lo*.9,75),'SUBSTRATE: '+str(d.get('substrate') or 'PER PROJECT'))]
-    labels=[(R(p),txt) for p,txt in labels];labels.sort(key=lambda l:-l[0][1])
+    labels=[(R(p),txt) for p,txt in labels];labels.sort(key=lambda l:(-l[0][1],-l[0][0]))
     ys=[p[1] for p,_ in labels];top,bottom=max(ys)+30,min(ys)-30
     step=(top-bottom)/max(len(labels)-1,1);lx=T+200
-    for n,(target,text) in enumerate(labels):
-        _label(block,target,text,(lx,top-n*step),height=LABEL_H*K)
+    _stack(block,list(labels),lx,top,step,height=LABEL_H*K)
     block.add_text(f"SLAB LEVEL +{v['level_mm']:g}",height=LABEL_H*K,dxfattribs={'layer':'GR-SECTION-LABEL','insert':(-560,6)})
     _title_bubble(block,d,K)
 
@@ -1221,8 +1238,7 @@ def draw_junction(block,d):
     labels.sort(key=lambda l:(-l[0][1],-l[0][0]))
     ys=[p[1] for p,_ in labels];top,bottom=max(ys)+40,min(ys)-60
     step=(top-bottom)/max(len(labels)-1,1)
-    for n,(target,text) in enumerate(labels):
-        _label(block,target,text,(lx,top-n*step),height=LABEL_H*K)
+    _stack(block,list(labels),lx,top,step,height=LABEL_H*K)
     _title_bubble(block,d,K)
 
 
@@ -1290,8 +1306,7 @@ def draw_base(block,d):
     if ins and term is not None:labels.append(((sx-1-ins/2,(term+H)/2),f"ROCKWOOL {ins:g} MM - TERMINATES +{term:g}"))
     ys=[p[1] for p,_ in labels];top,bottom=max(ys)+40,min(ys)-40
     step=(top-bottom)/max(len(labels)-1,1);lx=sx+200+70
-    for n,(target,text) in enumerate(sorted(labels,key=lambda l:-l[0][1])):
-        _label(block,target,text,(lx,top-n*step),height=LABEL_H*K)
+    _stack(block,list(sorted(labels,key=lambda l:-l[0][1])),lx,top,step,height=LABEL_H*K)
     _title_bubble(block,d,K)
 
 
@@ -1388,7 +1403,7 @@ def draw_section(block,d):
     for n,(target,text) in enumerate(sorted(labels,key=lambda l:-l[0][1])):
         _label(block,mx(target),text,(lx,top-n*step),right=mirror)
     _title_bubble(block,d)
-    block.add_text('SECTION EXTENT CROPPED',height=3,dxfattribs={'layer':'GR-SECTION-NOTE','insert':(0,sgn*(span+60))})
+    block.add_text('SECTION EXTENT CROPPED',height=LABEL_H,dxfattribs={'layer':'GR-SECTION-NOTE','insert':(0,sgn*(span+60))})
 
 
 def _aligned_dim(space,p1,p2,distance,k=1.0):
@@ -1493,8 +1508,7 @@ def draw_crown(block,d):
     for group,lx,rt in ((left,-Pt-200,True),(right,sx+260,False)):
         ys=[p[1] for p,_ in group];top,bottom=max(ys)+60,min(ys)-60
         step=(top-bottom)/max(len(group)-1,1)
-        for n,(target,text) in enumerate(sorted(group,key=lambda l:-l[0][1])):
-            _label(block,target,text,(lx,top-n*step),height=LABEL_H*K,right=rt)
+        _stack(block,list(sorted(group,key=lambda l:-l[0][1])),lx,top,step,height=LABEL_H*K,right=rt)
     _title_bubble(block,d,K)
 
 

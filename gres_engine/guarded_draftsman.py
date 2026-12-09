@@ -106,6 +106,8 @@ def generate(raw, approval_lookup, output_dir, language='en'):
         annotate_survey(doc, site_survey, raw)
         doc.saveas(candidate)
         doc=ezdxf.readfile(candidate);audit=doc.audit()
+        from visual_check import check_sheets          # stage 3: reads the sheets as plotted, never edits
+        visual_check=check_sheets(doc, detail_package)
         if audit.errors or audit.fixes:
             return dict(status='QA_FAILED',release_ready=False,
                         audit_errors=len(audit.errors),audit_fixes=len(audit.fixes))
@@ -115,11 +117,12 @@ def generate(raw, approval_lookup, output_dir, language='en'):
     return dict(status='QA_FAILED' if audit.errors or audit.fixes else 'CAD_GENERATED',
         message=describe('CAD_GENERATED',language),interface_language=language,cad_language='en',
         engine_version='2.93',geometry_qa=geometry_qa,coordination=coordination,
-        detail_package=detail_package,facade_review=facade_review,site_survey=site_survey,
+        detail_package=detail_package,facade_review=facade_review,site_survey=site_survey,visual_check=visual_check,
         dxf=str(target),audit_errors=len(audit.errors),audit_fixes=len(audit.fixes),
         layouts={l.name:len(l) for l in doc.layouts},
         release_ready=False,blockers=['PLAN_RECONSTRUCTION_PENDING','DETAILS_NOT_PROJECT_APPROVED',
         'VISUAL_QA_PENDING','AUTOCAD_ACCEPTANCE_PENDING'] +
         (['INTERFACE_DATA_MISSING'] if coordination['open_count'] else []) +
-        (['SECTION_DETAILS_PENDING'] if coordination['section_rfi_count'] else []),
+        (['SECTION_DETAILS_PENDING'] if coordination['section_rfi_count'] else []) +
+        (['VISUAL_CHECK_RETURNED'] if visual_check['status']!='PASS' else []),
         approval_id=raw['approval_id'])
