@@ -1,5 +1,13 @@
 # Golden Rock Stone AI v1.6
 
+## Stone schedule and quantities from parts (v2.5)
+
+`gres_engine/parts_schedule.py`: stones from the parts' panels (thin faces are the stone's own
+returns), one mark per identical stone, oversized stones flagged; quantities per part (stated vs
+drawn area, stones, channel metres, clips) with a total. `redraw_dq` now adds the marks on the
+parts sheets, SN stone schedule sheets and a QT quantities sheet. D139 draft: 652 stones /
+106 marks / 638.64 m channel / 3 112 clips.
+
 ## Fixing layout learned from the reference (v2.4)
 
 `gres_engine/fixing_layout.py` + `drawing_styles/DQ_fixing.json`: the U-channel rule measured on

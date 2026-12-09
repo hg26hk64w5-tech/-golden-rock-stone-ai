@@ -64,3 +64,12 @@ Rule vs his channels: PART 3, 5, 6 **100 %**; PART 1 91 %; PART 4 83 %; PART 2 6
 Differences for the engineer: PART 1 end panels (78 cm) carry no channel on the reference
 (fixed from the next wall?); PART 2 head / TOP zone and PART 4 corners use fewer channels than
 the general rule. Sheet 1-14 shows single clips where the others show pairs.
+
+## Stone schedule and quantities (draft, 2026-12-09)
+`parts_schedule.py` turns the parts into stones: a thin face (< 10 cm) beside a stone is that
+stone's own return, so the stone is face + return (1175 + 50 = 1225 mm). One mark per identical
+stone (size, kind FACE / TOP / RETURN strip, shape, return edges). D139 draft: **652 stones,
+106 marks**, 271.67 of 274.59 m2 drawn scheduled (2.9 m2 thin pieces not assigned to a stone),
+**638.64 m U-channel, 3 112 clips** by the learned rule. 9 marks over the 700 mm panel height to
+check on the reference (e.g. 96 x 235 cm on PART 1 - possibly a missing joint line; PART 2 head
+stones 75-80 cm high). Sheets: SN stone schedule (1-16..1-20), QT quantities (1-21).

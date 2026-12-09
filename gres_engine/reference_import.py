@@ -208,10 +208,12 @@ def redraw_dq(parts: List[dict], out_path: str, info: dict, fixing_parts: List[d
     for name in ('GR-BORDER', 'GR-STONE', 'GR-JOINT', 'GR-OPENING', 'GR-DIMS', 'GR-DIM-EXT', 'GR-TITLE', 'GR-TEXT',
                  'GR-PANEL-MARK', 'GR-RFI', 'GR-NOTE', 'GR-FIXING'):
         doc.layers.add(name)
+    from parts_schedule import quantities, schedule
     numbers, drawn = {}, []
     usable = [p for p in parts if p.get('panels')]
+    sched = schedule(usable, info.get('thickness_mm'))
     for i, part in enumerate(usable, 1):
-        lay = dq.parts_sheet(doc, {}, part_model(part), int(part['part'].split()[-1]), {})
+        lay = dq.parts_sheet(doc, {}, part_model(part), int(part['part'].split()[-1]), sched['marks'])
         numbers[lay.name] = f"{part['sheet']}" + ('' if sum(q['sheet'] == part['sheet'] for q in usable) == 1 else f"-{part['part'].split()[-1]}")
         note = (f"FROM REFERENCE {part['source']} - DRAWN {part['drawn_area_m2']:.2f} SQM / STATED {part['stated_area_m2']} SQM"
                 f" ({part['difference_pct']:+.2f} %) - {part['status']}")
@@ -230,7 +232,15 @@ def redraw_dq(parts: List[dict], out_path: str, info: dict, fixing_parts: List[d
         numbers[lay.name] = (src.get('sheet') or 'FL') + (f'-{k}' if shared or src is part else '')
         fixing[part['part']] = dict(channel_length_m=fl['channel_length_m'], clips=fl['clips'], channels=len(fl['channels']))
         drawn.append(lay.name)
+    qty = quantities(usable, fixing, sched)
+    last = max((int(n.split('-')[1]) for n in numbers.values() if n.count('-') >= 1 and n.split('-')[1].isdigit()), default=15)
+    extra = dq.schedule_sheets(doc, sched) + [dq.quantities_sheet(doc, qty).name]
+    for k, name in enumerate(extra, 1):
+        numbers[name] = f'1-{last + k}'
     info = dict(info, style='DQ', sheet_numbers=numbers)
+    for name in extra:
+        kind = 'Quantities' if name.startswith('QT') else 'Stone Schedule'
+        dq.frame_and_strip(doc, doc.layouts.get(name), info, ['Wall Finish', kind], '-')
     for name in drawn:
         lay = doc.layouts.get(name)
         k = int(name.split('-')[1])
@@ -240,7 +250,8 @@ def redraw_dq(parts: List[dict], out_path: str, info: dict, fixing_parts: List[d
     ds.apply(doc)
     audit = ds.audit(doc, dict(details=[], sheet_info=info))
     doc.saveas(out_path)
-    return dict(path=out_path, sheets=drawn, sheet_numbers=numbers, drafting_audit=audit, fixing=fixing)
+    return dict(path=out_path, sheets=drawn + extra, sheet_numbers=numbers, drafting_audit=audit, fixing=fixing,
+                schedule=sched, quantities=qty)
 
 
 if __name__ == '__main__':

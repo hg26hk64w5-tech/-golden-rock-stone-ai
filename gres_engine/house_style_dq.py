@@ -397,7 +397,11 @@ def parts_sheet(doc, pkg, model, part_no, marks: Dict[str, str]):
         if band_key in seen_bands or not _fits('TOP', 1.8, (a[2] - a[0]) * sc):
             continue
         seen_bands.add(band_key)
-        _text(lay, 'TOP', P((a[0] + a[2]) / 2, (a[1] + a[3]) / 2), 1.8, 'GR-TEXT', 'MC')
+        if marks.get(p['id']):   # the cell carries its stone mark: name the strip just outside it
+            cx, cy = P((a[0] + a[2]) / 2, a[3])
+            _text(lay, 'TOP', (cx, cy + 0.6), 1.8, 'GR-TEXT', 'BC')
+        else:
+            _text(lay, 'TOP', P((a[0] + a[2]) / 2, (a[1] + a[3]) / 2), 1.8, 'GR-TEXT', 'MC')
     for o in f.get('openings', []):
         lay.add_lwpolyline([P(o['x'], o['y']), P(o['x'] + o['width'], o['y']), P(o['x'] + o['width'], o['y'] + o['height']), P(o['x'], o['y'] + o['height'])],
                            close=True, dxfattribs={'layer': 'GR-OPENING'})
@@ -492,6 +496,68 @@ def fixing_sheet(doc, model, part_no, name=None, compare_with=None):
     _text(lay, f'{model["facade"].get("name") or part_no} - {scale_label(n)} - CHANNEL POSITIONS IN CM - RULE: drawing_styles/DQ_fixing.json',
           (ax0 + 4, ay1 - 6), 2.5, 'GR-TITLE')
     return lay, fl
+
+
+# ---------------------------------------------------------------- schedules
+
+def _table(lay, cols, rows, x0, y_top, row_h=7.0, h=2.5, layer='GR-TEXT'):
+    """Columns [(title, x offset, width)]; text cut to its column so nothing overlaps."""
+    total = cols[-1][1] + cols[-1][2]
+    _line(lay, (x0, y_top + 2), (x0 + total, y_top + 2), 'GR-BORDER')
+    for title, off, w in cols:
+        _text(lay, title, (x0 + off + 1, y_top - 3), h, 'GR-TITLE')
+    y = y_top - 5
+    _line(lay, (x0, y), (x0 + total, y), 'GR-BORDER')
+    for r in rows:
+        y -= row_h
+        for (title, off, w), v in zip(cols, r):
+            v = str(v)
+            n = int((w - 2) / (h * 1.05))
+            _text(lay, v if len(v) <= n else v[:max(1, n - 3)] + '...', (x0 + off + 1, y + 2), h, layer)
+        _line(lay, (x0, y), (x0 + total, y), 'GR-NOTE')
+    return y
+
+
+def schedule_sheets(doc, sched, per_page=26):
+    """Stone schedule (SN): one mark per identical stone - kind, size (cm), returns, qty, area, parts."""
+    from drafting_standards import fmt_length
+    st = load_style()
+    ax0, ay0, ax1, ay1 = st['drawing_area']
+    cols = [('MARK', 0, 22), ('KIND', 22, 22), ('W x H CM', 44, 40), ('RETURNS', 84, 22), ('QTY', 106, 16),
+            ('AREA M2', 122, 24), ('PARTS', 146, 120), ('CHECK', 266, 128)]
+    rows = sched['rows']
+    names = []
+    for page, start in enumerate(range(0, max(len(rows), 1), per_page), 1):
+        lay = new_sheet(doc, f'SN-{page:02d}')
+        _text(lay, 'STONE SCHEDULE - DRAFT FROM REFERENCE - NOT FOR ORDERING', (ax0 + 4, ay1 - 8), 5.0, 'GR-TITLE')
+        body = [[r['mark'], r['kind'], f"{fmt_length(r['w_mm'])} x {fmt_length(r['h_mm'])}", r['returns'], r['qty'], f"{r['area_m2']:.2f}",
+                 ', '.join(f'{k.replace("PART ", "P")}:{n}' for k, n in r['parts'].items()), r['check'] or '-'] for r in rows[start:start + per_page]]
+        y = _table(lay, cols, body, ax0 + 4, ay1 - 16)
+        if start + per_page >= len(rows):
+            _text(lay, f"TOTAL {sched['stones']} STONES, {sched['scheduled_area_m2']:.2f} M2 SCHEDULED OF {sched['drawn_area_m2']:.2f} M2 DRAWN "
+                       f"({sched['sliver_area_m2']:.2f} M2 THIN PIECES NOT ASSIGNED TO A STONE)", (ax0 + 4, y - 8), 2.5, 'GR-TITLE')
+            _text(lay, 'ONE MARK PER IDENTICAL STONE: SIZE, KIND (FACE / TOP / RETURN STRIP), SHAPE AND RETURN EDGES. THICKNESS PER PROJECT.', (ax0 + 4, y - 13), 1.8, 'GR-NOTE')
+        names.append(lay.name)
+    return names
+
+
+def quantities_sheet(doc, qty_rows, name='QT-01'):
+    st = load_style()
+    ax0, ay0, ax1, ay1 = st['drawing_area']
+    lay = new_sheet(doc, name)
+    _text(lay, 'QUANTITIES PER PART - DRAFT', (ax0 + 4, ay1 - 8), 5.0, 'GR-TITLE')
+    cols = [('PART', 0, 26), ('SHEET', 26, 22), ('STATED M2', 48, 30), ('DRAWN M2', 78, 30), ('DIFF %', 108, 22),
+            ('STONES', 130, 22), ('U-CHANNEL M', 152, 32), ('CLIPS', 184, 22), ('STATUS', 206, 70)]
+    body = [[r['part'], r['sheet'] or '', r['stated_m2'] if r['stated_m2'] is not None else '-', f"{r['drawn_m2']:.2f}",
+             '-' if r['difference_pct'] is None else f"{r['difference_pct']:+.2f}", r['stones'],
+             '-' if r['channel_m'] is None else f"{r['channel_m']:.2f}", r['clips'] if r['clips'] is not None else '-', r['status']] for r in qty_rows]
+    y = _table(lay, cols, body, ax0 + 4, ay1 - 16, row_h=8)
+    notes = ['CHANNEL METRES AND CLIPS BY THE LEARNED FIXING RULE (drawing_styles/DQ_fixing.json); BRACKETS / ANCHORS TO THE WALL: DESIGN PENDING.',
+             'DRAWN AREA FROM THE REFERENCE PANELS; A PART OUTSIDE 1 % OF ITS STATED AREA IS AN RFI.',
+             'ORDER NOTHING BEFORE THE SITE SURVEY AND APPROVAL.']
+    for i, n in enumerate(notes):
+        _text(lay, n, (ax0 + 4, y - 8 - 5 * i), 1.8, 'GR-NOTE')
+    return lay
 
 
 # ---------------------------------------------------------------- notes
