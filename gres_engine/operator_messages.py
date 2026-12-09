@@ -27,6 +27,9 @@ def run_for_operator(raw, approval_lookup, output_dir, language='en'):
         result={'status':'OUTPUT_EXISTS','release_ready':False}
     except (ValueError,KeyError,TypeError) as error:
         result={'status':'INPUT_REJECTED','release_ready':False,'diagnostic_en':str(error)}
+    if 'chain' not in result:
+        from drafting_chain import build_chain
+        result['chain']=build_chain(result,language)
     result['message']=describe(result['status'],language)
     result['interface_language']=language
     result['cad_language']='en'

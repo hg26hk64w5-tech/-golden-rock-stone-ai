@@ -15,6 +15,14 @@ from architectural_massing_v290 import build_architectural_release, export_archi
 
 
 def generate(raw, approval_lookup, output_dir, language='en'):
+    """Run the pipeline and attach the five-stage chain report (drafting_chain.py) to any result."""
+    result=_generate(raw, approval_lookup, output_dir, language)
+    from drafting_chain import build_chain
+    result['chain']=build_chain(result, language)
+    return result
+
+
+def _generate(raw, approval_lookup, output_dir, language='en'):
     if language not in ('ar','en'):
         raise ValueError('Supported interface languages: ar, en')
     project = project_from_approved_dict(raw, approval_lookup)

@@ -1,7 +1,7 @@
 # Golden Rock Stone AI v1.7.0
 
 Status (9 Dec 2026): app 1.7.0 with login/roles (see the v1.7.0 section at the end), plus the
-GRES shop-drawing work listed below. Suite: 167 tests (`python -m unittest discover`) + 158 GRES
+GRES shop-drawing work listed below. Suite: 167 tests (`python -m unittest discover`) + 167 GRES
 engine tests (`python -m unittest discover -s gres_engine`), all passing. Everything is still a
 coordination draft: no fabrication or ordering release. Known gaps measured against the
 reference videos and supplier set: `WEAKNESSES_REVIEW_AR.md`.
@@ -56,6 +56,14 @@ reference videos and supplier set: `WEAKNESSES_REVIEW_AR.md`.
   adjacent_face_offset_mm, adjacent, sealant, waterproofing}`. Must lie on the edge of the stone
   field (stone one side only); sealant and backer rod must fit where both faces exist; adjacent
   system on its own support, either panel replaceable without removing the other.
+- **Five-stage drafting chain** (`gres_engine/drafting_chain.py`, `chain` on every generate() and
+  operator result, also through the API): 1 INTAKE (verified data, site survey), 2 DRAFTSMAN (DXF,
+  details the engine cannot draw yet), 3 VISUAL_CHECK, 4 ENGINEERING_CHECK (video rules, weights;
+  structural holds for the engineer of record), 5 RELEASE_CONTROL (sheets / panels / stone marks /
+  SV consistency, release blockers). Each stage is PASS, RETURNED, HOLD or NOT_REACHED; each
+  finding names who it goes back to (PROJECT_TEAM, SITE_SURVEY, DRAFTSMAN, ENGINEER_OF_RECORD,
+  OPERATOR). No stage edits an earlier stage's work. `current_stage` and `next_action` (ar/en)
+  say where the package is stuck.
 - **Visual checker, stage 3 of the drafting chain** (`gres_engine/visual_check.py`, `visual_check`
   in the result): reads the DT/GN/SN/SV sheets as they plot (blocks and dimensions expanded, text
   measured with font metrics) and returns findings to the draftsman: text under 1.8 mm, texts
@@ -158,7 +166,7 @@ Enter the verified width and height of one solid wall segment, choose the system
 
 ## Verification
 
-Current (9 Dec 2026): 167 + 158 GRES engine tests pass; CI (`.github/workflows/gres.yml`) runs
+Current (9 Dec 2026): 167 + 167 GRES engine tests pass; CI (`.github/workflows/gres.yml`) runs
 both. The paragraphs below are the historical v1.4/v1.5 record.
 
 61 tests passed, zero skipped, using the actual supplied fixtures/AR-509.pdf and real FastAPI TestClient (see test-results.txt; this is the v1.4 merge run, reproduced independently by a second review pass using direct calls into cladding.py/drawing_engine.py against the same fixture and assertions, since a real FastAPI install was unavailable in that review environment). JavaScript syntax passed. White interface and module inputs checked in a local browser. Tests include PDF/ZIP processing, correct sheet numbering, natural-stone filtering (ECLM-01 is not a proposed stone zone), archive failures/limits, variable wall widths, separate channel layers, and 30mm survey setting-out.
