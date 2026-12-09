@@ -20,6 +20,18 @@ AutoCAD add-in (`GRLOGIN`, `GRPICKWALL`, `GRPICKOPENING`, `GRDETAILS`).
 | Charts of quantities / yield | — | Skill **dataviz** |
 | Code changes | everything | Skills **test-driven-development**, **code-review**, **security-review** (auth) |
 
+## Project automations (`.claude/`, `.mcp.json`)
+
+- Hook `SessionStart` (`.claude/hooks/session-start.sh`): installs `requirements-dev.txt`
+  in cloud sessions so both test suites run.
+- Hook `PreToolUse` (`.claude/hooks/protect-files.py`): blocks edits to `*.dll`, `*.zip`,
+  `*.pdf`, `data/`, and writing `GR_SECRET_KEY` / `GR_ADMIN_PASSWORD` values into files.
+- Skill `/release-check`: run before merging into `main` (tests, Railway variables, health).
+- Skill `/rfi-report`: collect `RFI_REQUIRED` / open items into a consultant RFI list.
+- Agent `drawing-rules-reviewer`: run after changing drawing / cladding / GRES code.
+- Agent `auth-security-reviewer`: run after changing auth, approvals, routes or uploads.
+- MCP `playwright` (`.mcp.json`): open and screenshot the app pages and SVG sheets.
+
 ## Railway
 
 - Project `Golden Rock Stone AI` (id `6a25dd30-0692-43a2-b263-a0b636194696`), environment
