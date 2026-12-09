@@ -56,6 +56,10 @@ reference videos and supplier set: `WEAKNESSES_REVIEW_AR.md`.
   adjacent_face_offset_mm, adjacent, sealant, waterproofing}`. Must lie on the edge of the stone
   field (stone one side only); sealant and backer rod must fit where both faces exist; adjacent
   system on its own support, either panel replaceable without removing the other.
+- **Site survey (SV-A..SV-D)** (`gres_engine/site_survey.py`, `site_survey` in the result):
+  every missing millimetre value of a detail (shared installation values once per wall) plus six
+  substrate offset points per wall (corners and mid-span, bottom and top), numbered `?n` on the
+  wall elevation with a table. Marked DO NOT ORDER BEFORE THIS SURVEY IS RETURNED.
 - **Reference-video rules as code** (`gres_engine/facade_rules.py`): 23 rules citing video and
   time. Non-blocking warnings in `facade_review.warnings` (base / top closure missing, stone
   < 25 mm, panels > 800 mm wide or > 1 m2); weights per panel / stone type / total only from a
