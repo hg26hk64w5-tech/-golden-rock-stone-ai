@@ -1,9 +1,9 @@
-# Validation — 8 December 2026 (app 1.7.0 + GRES details, commit `6315424`)
+# Validation — 9 December 2026 (app 1.7.0 + GRES details)
 
 * `python -m unittest discover`: **167 tests passed** (Linux, Python 3.11, pinned requirements).
-* `python -m unittest discover -s gres_engine`: **127 tests passed** (crown, internal corner, typical sections, movement joints, edge fixing, video rules).
+* `python -m unittest discover -s gres_engine`: **150 tests passed** (crown, internal corner, typical sections, movement joints, edge fixing, fire stop, junction, site survey, L/Z bracket sections, video rules).
 * Covers login/roles/AutoCAD keys, per-user data, GRES approval store, picks -> submission,
-  opening/corner/base/crown/typical/movement-joint/edge-fixing sections, video rules, sheet legibility, stone numbering, slab nesting, upload safety.
+  opening/corner/base/crown/typical/movement-joint/edge-fixing/fire-stop/junction/L-Z bracket sections, site survey, video rules, sheet legibility, stone numbering, slab nesting, upload safety.
 * Not run here: live AutoCAD plot check of the DT/SN sheets, Docker/Railway deploy, browser pass.
   These tests verify software behaviour, not engineering certification.
 

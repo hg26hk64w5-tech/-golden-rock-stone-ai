@@ -312,6 +312,30 @@ def _edge_fixing(wall,values,missing):
 
 
 TYPICAL_REQUIRED={'TYPICAL_VERTICAL':('horizontal_joint_mm',),'TYPICAL_HORIZONTAL':('vertical_joint_mm','channel_edge_offset_mm')}
+# Bracket systems drawn in the typical sections (Omega: no approved profile yet -> RFI).
+BRACKET_SYSTEMS={'L_BRACKET':'L','Z_BRACKET':'Z'}
+BRACKET_FIELDS=('cavity_mm','bracket_leg_mm','bracket_thickness_mm','bracket_width_mm')
+
+
+def _bracket_values(fix,system):
+    """Verified bracket data (installation.*): leg = each flange length, thickness, width along
+    the wall; Z also the clearance of its outer flange from the stone back. No defaults."""
+    need=BRACKET_FIELDS+(('bracket_clearance_mm',) if system=='Z_BRACKET' else ())
+    values={};missing=[]
+    for f in need:
+        if _usable(f,fix.get(f)) and fix[f]['value']>0:values[f]=fix[f]['value']
+        else:missing.append('installation.'+f)
+    for f in OPTIONAL_FIXING_FIELDS:
+        if f in fix:
+            if _usable(f,fix[f]):values[f]=fix[f]['value']
+            else:missing.append('installation.'+f)
+    if all(f in values for f in need):
+        if 2*values['bracket_thickness_mm']>=values['bracket_leg_mm']:missing.append('BRACKET_THICKNESS_CONFLICT')
+        if system=='Z_BRACKET' and values['bracket_clearance_mm']+values['bracket_thickness_mm']>=values['cavity_mm']:
+            missing.append('BRACKET_CAVITY_CONFLICT')
+        if 'insulation_mm' in values and (values['insulation_mm']<=0 or values['insulation_mm']>=values['cavity_mm']):
+            missing.append('INSULATION_CAVITY_CONFLICT')
+    return values,missing
 
 
 def _typical_details(raw,wall,panels,fix,cursor):
@@ -326,23 +350,26 @@ def _typical_details(raw,wall,panels,fix,cursor):
     sizes=Counter((round(p['bbox_mm'][2]-p['bbox_mm'][0],1),round(p['bbox_mm'][3]-p['bbox_mm'][1],1)) for p in panels)
     (mw,mh),_=sizes.most_common(1)[0]
     kerf=wall.get('kerf_mm',0) or 0
-    out=[]
+    out=[];bk=BRACKET_SYSTEMS.get(wall['fixing_system'])
     for side,needed in TYPICAL_REQUIRED.items():
-        values,missing=_fixing_values(fix)
+        if bk:needed=tuple('bracket_edge_offset_mm' if f=='channel_edge_offset_mm' else f for f in needed)
+        values,missing=_bracket_values(fix,wall['fixing_system']) if bk else _fixing_values(fix)
         for f in needed:
             if _usable(f,ts.get(f)) and ts[f]['value']>0:values[f]=ts[f]['value']
             else:missing.append('typical_sections.'+f)
         if not _usable('waterproofing',ts.get('waterproofing')):missing.append('typical_sections.waterproofing')
-        if wall['fixing_system']!='U_CHANNEL':missing.append('SYSTEM_DETAIL_NOT_IMPLEMENTED')
+        if wall['fixing_system']!='U_CHANNEL' and not bk:missing.append('SYSTEM_DETAIL_NOT_IMPLEMENTED')
         jf=needed[0];module=mh if side=='TYPICAL_VERTICAL' else mw
         if jf in values:
             if kerf>0 and abs(kerf-values[jf])>1e-6:missing.append('JOINT_KERF_CONFLICT')
             stone=module if kerf>0 else module-values[jf]
             if stone<=0:missing.append('JOINT_PANEL_CONFLICT')
             values['module_mm']=module;values['stone_size_mm']=stone
-            if 'channel_edge_offset_mm' in values and 'channel_width_mm' in values:
-                off=values['channel_edge_offset_mm']
-                if off<=values['channel_width_mm']/2 or off>=stone/2:missing.append('CHANNEL_OFFSET_CONFLICT')
+            for of,wf,code in (('channel_edge_offset_mm','channel_width_mm','CHANNEL_OFFSET_CONFLICT'),
+                               ('bracket_edge_offset_mm','bracket_width_mm','BRACKET_OFFSET_CONFLICT')):
+                if of in values and wf in values:
+                    off=values[of]
+                    if off<=values[wf]/2 or off>=stone/2:missing.append(code)
         specs={'waterproofing':ts['waterproofing']['value']} if _usable('waterproofing',ts.get('waterproofing')) else {}
         holds=['FIXING_CONNECTION_DESIGN_PENDING','STRUCTURAL_REVIEW_PENDING','EDGE_AND_GROOVE_DESIGN_PENDING']
         if side=='TYPICAL_VERTICAL':
@@ -350,7 +377,7 @@ def _typical_details(raw,wall,panels,fix,cursor):
         token=hashlib.sha256((raw['id']+'\0'+wall['id']+'\0'+side).encode()).hexdigest()[:12].upper()
         ids=[p['id'] for p in panels if (round(p['bbox_mm'][2]-p['bbox_mm'][0],1),round(p['bbox_mm'][3]-p['bbox_mm'][1],1))==(mw,mh)]
         srcs={'typical_sections.'+f:ts[f]['source'] for f in ts if _usable(f,ts.get(f))}
-        srcs.update({'installation.'+f:fix[f]['source'] for f in (*FIXING_FIELDS,*OPTIONAL_FIXING_FIELDS) if _usable(f,fix.get(f))})
+        srcs.update({'installation.'+f:fix[f]['source'] for f in (*FIXING_FIELDS,*BRACKET_FIELDS,'bracket_clearance_mm',*OPTIONAL_FIXING_FIELDS) if _usable(f,fix.get(f))})
         srcs['panel module']='GRES panelization (most common panel of the wall)'
         ef=wall.get('edge_fixing') if side=='TYPICAL_VERTICAL' else None
         if isinstance(ef,dict):srcs.update({'edge_fixing.'+f:ef[f]['source'] for f in ef if _usable(f,ef.get(f))})
@@ -358,7 +385,7 @@ def _typical_details(raw,wall,panels,fix,cursor):
             missing=sorted(set(missing)),status='RFI_REQUIRED' if missing else 'COORDINATION_DRAFT',
             values=values,stone_thickness_mm=wall['stone_thickness_mm'],
             point_mm=(cursor+wall['width']*(.35 if side=='TYPICAL_VERTICAL' else .65),wall['height']/2),panel_ids=ids,
-            opening_kind='WALL',substrate=wall.get('substrate'),
+            opening_kind='WALL',substrate=wall.get('substrate'),bracket=bk,
             specs=specs,sources=srcs,holds=holds))
         if side=='TYPICAL_VERTICAL' and 'edge_fixing' in wall:
             # enlarged joint detail: the groove and anchor are too small to read at panel scale
@@ -795,11 +822,11 @@ def draw_typical(block,d):
     stone in front (y<0), panels along x. The vertical section is the same build-up turned
     upright, with the fixing at each panel bottom (support) and top (restraint)."""
     from ezdxf.math import Matrix44
-    v=d['values'];t=d['stone_thickness_mm'];cav=v['cavity_mm'];clr=v['channel_clearance_mm']
-    cw=v['channel_width_mm'];cd=v['channel_depth_mm'];ins=v.get('insulation_mm')
+    v=d['values'];t=d['stone_thickness_mm'];cav=v['cavity_mm'];ins=v.get('insulation_mm');bk=d.get('bracket')
+    if not bk:clr=v['channel_clearance_mm'];cw=v['channel_width_mm'];cd=v['channel_depth_mm']
     vert=d['side']=='TYPICAL_VERTICAL';T=cav+t
     j=v['horizontal_joint_mm'] if vert else v['vertical_joint_mm']
-    S=v['stone_size_mm'];nb=max(120,S*.3);K=2.0 if vert else 1.6;k=1.8   # nb: neighbour panels shown cropped
+    S=v['stone_size_mm'];nb=max(120,S*.3,1.6*v.get('bracket_leg_mm',0)+20);K=2.0 if vert else 1.6;k=1.8   # nb: neighbour panels shown cropped
     x0,x1=-j-nb,S+j+nb
     n_start=len(block)
     sub=[(x0-40,0),(x1+40,0),(x1+40,150),(x0-40,150)]
@@ -809,8 +836,48 @@ def draw_typical(block,d):
         st=[(a,-T),(b,-T),(b,-cav),(a,-cav)]
         block.add_lwpolyline(st,close=True,dxfattribs={'layer':'GR-SECTION-STONE'});_fill(block,st,'GR-SECTION-STONE',30)
     for x in (x0,x1):block.add_line((x,-T-10),(x,-cav+10),dxfattribs={'layer':'GR-SECTION-BREAK'})
-    targets={}
-    if vert:
+    targets={};cuts=[]
+    if bk:
+        th,leg=v['bracket_thickness_mm'],v['bracket_leg_mm']
+        yo=-cav if bk=='L' else -(cav-v['bracket_clearance_mm'])   # where the stone fixing leaves the bracket
+    if bk and vert:
+        # one bracket at each horizontal joint: support below the stone, restraint above it,
+        # substrate flange bolted to the wall; the stone fixing runs from the bracket into the joint
+        for name,xc,sgn in (('support',-j/2,-1),('restraint',S+j/2,1)):
+            pts,arm,bolt,fl=_bracket_profile(bk,xc,sgn,v,yo)
+            block.add_lwpolyline(pts,close=True,dxfattribs={'layer':'GR-SECTION-BRACKET'});_fill(block,pts,'GR-SECTION-BRACKET',1)
+            block.add_line((bolt,-th),(bolt,60),dxfattribs={'layer':'GR-SECTION-FIXING'})
+            xs=[p[0] for p in pts];cuts.append((min(xs)-4,max(xs)+4))
+            targets[name+'_br']=arm
+            if name=='support':targets['bolt']=(bolt,30);targets['leg']=fl
+            if name=='restraint':targets['flange']=xc
+        edge='groove_width_mm' in v
+        if edge:
+            gw,gd,at,eng=v['groove_width_mm'],v['groove_depth_mm'],v['anchor_thickness_mm'],v['anchor_engagement_mm']
+            yc=-cav-t/2;edge_t={}
+            for name,(xl,xr) in (('support',(-j,0)),('restraint',(S,S+j))):
+                for a,b in ((xl-gd,xl),(xr,xr+gd)):
+                    g=[(a,yc-gw/2),(b,yc-gw/2),(b,yc+gw/2),(a,yc+gw/2)]
+                    block.add_lwpolyline(g,close=True,dxfattribs={'layer':'GR-SECTION-ADHESIVE'});_fill(block,g,'GR-SECTION-ADHESIVE',2)
+                xm=(xl+xr)/2
+                blade=[(xl-eng,yc-at/2),(xr+eng,yc-at/2),(xr+eng,yc+at/2),(xm+at/2,yc+at/2),
+                       (xm+at/2,yo),(xm-at/2,yo),(xm-at/2,yc+at/2),(xl-eng,yc+at/2)]
+                block.add_lwpolyline(blade,close=True,dxfattribs={'layer':'GR-SECTION-ANCHOR'});_fill(block,blade,'GR-SECTION-ANCHOR',1)
+                edge_t[name]=(xr+eng*.6,yc)
+            targets['groove']=(S+j+gd*.5,yc+gw/2);targets.update(edge_t)
+        else:
+            for xc in (-j/2,S+j/2):block.add_line((xc,yo),(xc,-cav-t*.5),dxfattribs={'layer':'GR-SECTION-FIXING'})
+            targets['stone_fix']=(S+j/2,-cav-t*.3)
+    elif bk:
+        # plan at a horizontal joint: the brackets at the verified offset from each panel edge
+        off=v['bracket_edge_offset_mm'];bw=v['bracket_width_mm']
+        for n,cx in enumerate((off,S-off)):
+            pts=[(cx-bw/2,0),(cx+bw/2,0),(cx+bw/2,yo),(cx-bw/2,yo)]
+            block.add_lwpolyline(pts,close=True,dxfattribs={'layer':'GR-SECTION-BRACKET'});_fill(block,pts,'GR-SECTION-BRACKET',1)
+            block.add_line((cx,0),(cx,80),dxfattribs={'layer':'GR-SECTION-FIXING'})
+            cuts.append((cx-bw/2-4,cx+bw/2+4))
+            if n==0:targets['bracket']=(cx+bw/2,yo/2);targets['bolt']=(cx,40)
+    elif vert:
         # channel seen from the side: continuous along the height, open towards the stone
         yo,yw=-(cav-clr),-(cav-clr-cd)
         for y in (yo,yw):block.add_line((x0,y),(x1,y),dxfattribs={'layer':'GR-SECTION-CHANNEL'})
@@ -843,14 +910,19 @@ def draw_typical(block,d):
             n0=len(block);ch,nut=_channel(block,cx,cav-clr,cav-clr-cd,v,bolt_to=-60);_transform_new(block,n0,mirror)
             if n==0:targets['channel']=(ch[0],-ch[1]);targets['nut']=(nut[0],-nut[1])
     if ins:
-        cuts=sorted([(a,b) for a,b in ((off-cw/2-4,off+cw/2+4),(S-off-cw/2-4,S-off+cw/2+4))]) if not vert else []
+        if not vert and not bk:cuts=[(off-cw/2-4,off+cw/2+4),(S-off-cw/2-4,S-off+cw/2+4)]
+        cuts=sorted(cuts)
         pts=[x0];[pts.extend(c) for c in cuts];pts.append(x1)
         for a,b in zip(pts[::2],pts[1::2]):
             band=[(a,-1),(b,-1),(b,-1-ins),(a,-1-ins)]
             block.add_lwpolyline(band,close=True,dxfattribs={'layer':'GR-SECTION-INSULATION'});_fill(block,band,'GR-SECTION-INSULATION',51)
     dims=[((0,-T),(S,-T),(0,-T-90)),((-j,-T),(0,-T),(0,-T-50)),
           ((x1-30,-T),(x1-30,-cav),(x1+130,0),90),((x1-30,-cav),(x1-30,0),(x1+70,0),90)]
-    if not vert:dims.append(((0,-T),(v['channel_edge_offset_mm'],-T),(0,-T-50)))
+    if not vert:dims.append(((0,-T),(v['bracket_edge_offset_mm' if bk else 'channel_edge_offset_mm'],-T),(0,-T-50)))
+    if vert and bk:
+        a,b=targets['leg']
+        dims+=[((a,0),(b,0),(0,190)),((a,0),(a,-th),(a-30,0),90)]
+        if bk=='Z':xf=targets['flange'];dims.append(((xf,-cav),(xf,yo),(S-60,0),90))
     if vert and 'groove_width_mm' in v:
         yc=-cav-t/2;gw=v['groove_width_mm']
         dims+=[((v['groove_depth_mm'],yc-gw/2),(v['groove_depth_mm'],yc+gw/2),(S*.25,0),90),
@@ -860,7 +932,21 @@ def draw_typical(block,d):
             ((S*.42,-1),'WATERPROOFING: '+d.get('specs',{}).get('waterproofing','RFI')),
             ((S*.65,-cav-t/2),f"STONE CLADDING {t:g} MM"),
             ((-j/2,-cav-t/2),f"{'HORIZONTAL' if vert else 'VERTICAL'} JOINT {j:g} MM")]
-    if vert:
+    if bk:
+        name=f"{bk} BRACKET {leg:g} x {th:g}"
+        if vert:
+            labels+=[(targets['support_br'],name+' - SUPPORT - DESIGN PENDING'),(targets['restraint_br'],name+' - RESTRAINT - DESIGN PENDING'),
+                     (targets['bolt'],'ANCHOR BOLT TO SUBSTRATE - DESIGN PENDING')]
+            if 'groove_width_mm' in v:
+                at,eng=v['anchor_thickness_mm'],v['anchor_engagement_mm']
+                labels+=[(targets['support'],f"ANCHOR {at:g} MM, {eng:g} MM INTO EACH STONE - SUPPORT"),
+                         (targets['restraint'],f"ANCHOR {at:g} MM, {eng:g} MM INTO EACH STONE - RESTRAINT"),
+                         (targets['groove'],f"GROOVE {v['groove_width_mm']:g} x {v['groove_depth_mm']:g} MM, FILLED: {d['specs']['adhesive']}")]
+            else:labels.append((targets['stone_fix'],'STONE FIXING AT JOINT - EDGE AND GROOVE DESIGN PENDING'))
+        else:
+            labels+=[(targets['bracket'],f"{name}, {v['bracket_width_mm']:g} WIDE - DESIGN PENDING"),
+                     (targets['bolt'],'ANCHOR BOLT TO SUBSTRATE - DESIGN PENDING')]
+    elif vert:
         labels+=[(targets['channel'],f"U-CHANNEL {cw:g} x {cd:g} x {v['channel_gauge_mm']:g} (CONTINUOUS)"),
                  (targets['support'],'FIXING AT PANEL BOTTOM: SUPPORT - DESIGN PENDING'),
                  (targets['restraint'],'FIXING AT PANEL TOP: RESTRAINT - DESIGN PENDING')]
@@ -893,7 +979,26 @@ def draw_typical(block,d):
         top,bottom=150,-T-160;step=(top-bottom)/max(len(labels)-1,1);lx=x1+260
         for n,(target,text) in enumerate(labels):
             _label(block,target,text,(lx,top-n*step),height=LABEL_H*K)
+        if bk:block.add_text('SECTION AT A HORIZONTAL JOINT (BRACKET LEVEL)',height=LABEL_H*K,
+                             dxfattribs={'layer':'GR-SECTION-LABEL','insert':(x0-40,-T-160-LABEL_H*K*2)})
     _title_bubble(block,d,K)
+
+
+def _bracket_profile(bk,xc,sgn,v,yo):
+    """Bracket outline in plan coords (x along the wall, y=0 substrate face, y<0 towards the stone).
+    The arm crossing the cavity sits at the joint centre xc; the substrate flange runs to sgn*x.
+    L: arm to the stone back. Z: web, then an outer flange at yo centred on the joint.
+    Returns the outline, a label target on the arm, the substrate bolt x and the flange x range."""
+    th,leg=v['bracket_thickness_mm'],v['bracket_leg_mm']
+    if bk=='L':
+        pts=[(xc-th/2,0),(xc-th/2+leg,0),(xc-th/2+leg,-th),(xc+th/2,-th),(xc+th/2,yo),(xc-th/2,yo)]
+        arm=(xc,yo*.55);bolt=xc-th/2+leg*.6;fl=(xc-th/2,xc-th/2+leg)
+    else:
+        a=xc+leg/2
+        pts=[(a-th,0),(a-th+leg,0),(a-th+leg,-th),(a,-th),(a,yo),(xc-leg/2,yo),(xc-leg/2,yo+th),(a-th,yo+th)]
+        arm=(a-th/2,yo*.55);bolt=a-th+leg*.5;fl=(a-th,a-th+leg)
+    f=lambda x:xc+sgn*(x-xc)
+    return [(f(x),y) for x,y in pts],(f(arm[0]),arm[1]),f(bolt),tuple(sorted(map(f,fl)))
 
 
 def draw_movement_joint(block,d):
@@ -958,10 +1063,11 @@ def draw_edge_fixing(block,d):
     grooves filled with adhesive, the anchor blade engaging both, its arm across the cavity to
     the channel. Drawn as a plan (x = height) and turned upright, like the typical section."""
     from ezdxf.math import Matrix44
-    v=d['values'];t=d['stone_thickness_mm'];cav=v['cavity_mm'];clr=v['channel_clearance_mm']
-    cd=v['channel_depth_mm'];g=v['channel_gauge_mm'];j=v['horizontal_joint_mm'];T=cav+t
+    v=d['values'];t=d['stone_thickness_mm'];cav=v['cavity_mm'];j=v['horizontal_joint_mm'];T=cav+t;bk=d.get('bracket')
     gw,gd,at,eng=v['groove_width_mm'],v['groove_depth_mm'],v['anchor_thickness_mm'],v['anchor_engagement_mm']
-    E=max(4*gd,70);K=1.0;k=0.9;yc=-cav-t/2;yo,yw=-(cav-clr),-(cav-clr-cd)
+    E=max(4*gd,70);K=1.0;k=0.9;yc=-cav-t/2
+    if bk:th=v['bracket_thickness_mm'];yo=-cav if bk=='L' else -(cav-v['bracket_clearance_mm'])
+    else:clr=v['channel_clearance_mm'];cd=v['channel_depth_mm'];g=v['channel_gauge_mm'];yo,yw=-(cav-clr),-(cav-clr-cd)
     n0=len(block)
     sub=[(-j-E,0),(E,0),(E,60),(-j-E,60)]
     block.add_lwpolyline(sub,close=True,dxfattribs={'layer':'GR-SECTION-SUBSTRATE'});_fill(block,sub,'GR-SECTION-SUBSTRATE',8,'ANSI31',2)
@@ -976,9 +1082,17 @@ def draw_edge_fixing(block,d):
     xm=-j/2
     blade=[(-j-eng,yc-at/2),(eng,yc-at/2),(eng,yc+at/2),(xm+at/2,yc+at/2),(xm+at/2,yo),(xm-at/2,yo),(xm-at/2,yc+at/2),(-j-eng,yc+at/2)]
     block.add_lwpolyline(blade,close=True,dxfattribs={'layer':'GR-SECTION-ANCHOR'});_fill(block,blade,'GR-SECTION-ANCHOR',1)
-    for y in (yo,yw,yw+g):block.add_line((-j-E,y),(E,y),dxfattribs={'layer':'GR-SECTION-CHANNEL'})
-    nut=[(xm-6,yo),(xm+6,yo),(xm+6,yo+4),(xm-6,yo+4)]
-    block.add_lwpolyline(nut,close=True,dxfattribs={'layer':'GR-SECTION-FIXING'})
+    if bk=='L':
+        br=[(xm-th/2,0),(xm+th/2,0),(xm+th/2,yo),(xm-th/2,yo)]          # arm ends at the stone back
+    elif bk=='Z':
+        h=min(v['bracket_leg_mm']/2,E)
+        br=[(xm-h,yo),(xm+h,yo),(xm+h,yo+th),(xm-h,yo+th)]                # outer flange, centred on the joint
+    if bk:
+        block.add_lwpolyline(br,close=True,dxfattribs={'layer':'GR-SECTION-BRACKET'});_fill(block,br,'GR-SECTION-BRACKET',1)
+    else:
+        for y in (yo,yw,yw+g):block.add_line((-j-E,y),(E,y),dxfattribs={'layer':'GR-SECTION-CHANNEL'})
+        nut=[(xm-6,yo),(xm+6,yo),(xm+6,yo+4),(xm-6,yo+4)]
+        block.add_lwpolyline(nut,close=True,dxfattribs={'layer':'GR-SECTION-FIXING'})
     _transform_new(block,n0,Matrix44.z_rotate(math.pi/2))
     R=lambda p:(-p[1],p[0])
     dims=[((gd,yc-gw/2),(gd,yc+gw/2),(E*.6,0),90),((0,yc+gw/2),(gd,yc+gw/2),(0,-cav+12)),
@@ -990,7 +1104,9 @@ def draw_edge_fixing(block,d):
             ((gd*.5,yc+gw/2),f"GROOVE {gw:g} x {gd:g} MM - GROOVE CUTTER, NOT ANGLE GRINDER"),
             ((gd*.7,yc),'FILLED: '+spec['adhesive']),
             ((eng*.5,yc+at/4),f"ANCHOR {at:g} MM, {eng:g} MM INTO EACH STONE - DESIGN PENDING"),
-            ((xm,(yc+yo)/2),'ANCHOR ARM ACROSS THE JOINT TO THE CHANNEL'),
+            ((xm,(yc+yo)/2),'ANCHOR ARM ACROSS THE JOINT TO THE '+('BRACKET' if bk else 'CHANNEL')),
+            ((xm,yo*.5),f"{bk} BRACKET {v['bracket_leg_mm']:g} x {th:g} - DESIGN PENDING") if bk=='L' else
+            ((xm+min(v['bracket_leg_mm']/2,E)*.6,yo+th/2),f"{bk} BRACKET OUTER FLANGE - DESIGN PENDING") if bk else
             ((-E*.3,yo-1),'SPRING NUT + BOLT IN U-CHANNEL - DESIGN PENDING'),
             ((-j/2,-T+2),f"HORIZONTAL JOINT {j:g} MM"),
             ((-j-E*.5,-cav-t*.3),'STONE CLADDING (LOWER)')]
@@ -1403,11 +1519,17 @@ def _plot_extents(block):
     return ext
 
 
+def _fixing_line(d):
+    v=d['values']
+    if d.get('bracket'):return f"{d['bracket']} bracket: {v['bracket_leg_mm']:g} x {v['bracket_thickness_mm']:g}, {v['bracket_width_mm']:g} wide"
+    return f"U: {v['channel_width_mm']:g} x {v['channel_depth_mm']:g} x {v['channel_gauge_mm']:g}"
+
+
 def annotate_package(doc, package):
     from ezdxf import bbox
     colors={'STONE':7,'FRAME':3,'CHANNEL':1,'SUBSTRATE':8,'WATERPROOF':4,'DIM':2,'BREAK':8,'NOTE':7,'RFI':6,'LINK':5,'SEALANT':6,
             'LEADER':5,'LABEL':5,'TITLE':7,'FIXING':1,'INSULATION':51,'MORTAR':9,'SUPPORT':6,'GROUND':8,
-            'ADHESIVE':2,'ANCHOR':1,'FIRESTOP':51,'CLOSURE':1,'SLAB':8}
+            'ADHESIVE':2,'ANCHOR':1,'BRACKET':1,'FIRESTOP':51,'CLOSURE':1,'SLAB':8}
     for name,color in colors.items():
         layer='GR-SECTION-'+name
         if layer not in doc.layers:doc.layers.add(layer,color=color)
@@ -1415,9 +1537,9 @@ def annotate_package(doc, package):
     for i,d in enumerate(package['details']):
         if i%PER_SHEET==0:
             sheet=doc.layouts.new(f'DT-{i//PER_SHEET+1:03d}');sheet.page_setup(size=(420,297),margins=(10,10,10,10))
-            sheet.add_text('U-CHANNEL INTERFACES / COORDINATION DRAFT',height=4,dxfattribs={'insert':(0,272),'layer':'GR-SECTION-NOTE'})
+            sheet.add_text('STONE CLADDING INTERFACES / COORDINATION DRAFT',height=4,dxfattribs={'insert':(0,272),'layer':'GR-SECTION-NOTE'})
             sheet.add_text('HDG STEEL / NO SECONDARY FRAME / NOT FOR CONSTRUCTION',height=2.5,dxfattribs={'insert':(0,266),'layer':'GR-SECTION-RFI'})
-            sheet.add_text('Black: stone | Red: U-channel | Green: frame envelope | Cyan: waterproofing | Magenta: sealant/RFI',height=2,dxfattribs={'insert':(0,261)})
+            sheet.add_text('Black: stone | Red: U-channel / bracket | Green: frame envelope | Cyan: waterproofing | Magenta: sealant/RFI',height=2,dxfattribs={'insert':(0,261)})
         d['sheet']=sheet.name;d['view']=i%PER_SHEET+1
         # one detail per full-width band, so labels stay readable when plotted.
         # Layout origin = printable-area corner in AutoCAD (A3 with 10 mm margins -> 400 x 277).
@@ -1450,8 +1572,10 @@ def annotate_package(doc, package):
                 summary=[f"Stone: {d['stone_thickness_mm']:g} mm",f"Joint: {v['horizontal_joint_mm']:g} mm",f"Groove: {v['groove_width_mm']:g} x {v['groove_depth_mm']:g} mm",f"Anchor: {v['anchor_thickness_mm']:g} mm",f"Engagement: {v['anchor_engagement_mm']:g} mm each stone",'Adhesive: '+d['specs']['adhesive'][:28]]
             elif d['side'].startswith('TYPICAL_'):
                 jf='horizontal_joint_mm' if d['side']=='TYPICAL_VERTICAL' else 'vertical_joint_mm'
-                summary=[f"Stone: {d['stone_thickness_mm']:g} mm",f"Panel module: {v['module_mm']:g} mm",f"Stone size: {v['stone_size_mm']:g} mm",f"Joint: {v[jf]:g} mm",f"Cavity: {v['cavity_mm']:g} mm",f"U: {v['channel_width_mm']:g} x {v['channel_depth_mm']:g} x {v['channel_gauge_mm']:g}"]
+                summary=[f"Stone: {d['stone_thickness_mm']:g} mm",f"Panel module: {v['module_mm']:g} mm",f"Stone size: {v['stone_size_mm']:g} mm",f"Joint: {v[jf]:g} mm",f"Cavity: {v['cavity_mm']:g} mm",_fixing_line(d)]
                 if 'channel_edge_offset_mm' in v:summary.append(f"Channel from panel edge: {v['channel_edge_offset_mm']:g} mm")
+                if 'bracket_edge_offset_mm' in v:summary.append(f"Bracket from panel edge: {v['bracket_edge_offset_mm']:g} mm")
+                if 'bracket_clearance_mm' in v:summary.append(f"Z flange to stone back: {v['bracket_clearance_mm']:g} mm")
                 if 'groove_width_mm' in v:summary+= [f"Groove: {v['groove_width_mm']:g} x {v['groove_depth_mm']:g} mm",f"Anchor: {v['anchor_thickness_mm']:g} mm, {v['anchor_engagement_mm']:g} mm in"]
             elif d['side']=='MOVEMENT_JOINT':
                 summary=[f"Stone: {d['stone_thickness_mm']:g} mm",f"Movement joint: {v['joint_mm']:g} mm {d['joint_orientation'].lower()}",f"At: {v['position_mm']:g} mm from wall {'left' if d['joint_orientation']=='VERTICAL' else 'bottom'}",f"Sealant depth: {v['sealant_depth_mm']:g} mm",f"Backer rod: {v['backer_rod_mm']:g} mm",f"Cavity: {v['cavity_mm']:g} mm"]

@@ -1,7 +1,7 @@
 # Golden Rock Stone AI v1.7.0
 
-Status (8 Dec 2026): app 1.7.0 with login/roles (see the v1.7.0 section at the end), plus the
-GRES shop-drawing work listed below. Suite: 167 tests (`python -m unittest discover`) + 127 GRES
+Status (9 Dec 2026): app 1.7.0 with login/roles (see the v1.7.0 section at the end), plus the
+GRES shop-drawing work listed below. Suite: 167 tests (`python -m unittest discover`) + 150 GRES
 engine tests (`python -m unittest discover -s gres_engine`), all passing. Everything is still a
 coordination draft: no fabrication or ordering release. Known gaps measured against the
 reference videos and supplier set: `WEAKNESSES_REVIEW_AR.md`.
@@ -56,6 +56,13 @@ reference videos and supplier set: `WEAKNESSES_REVIEW_AR.md`.
   adjacent_face_offset_mm, adjacent, sealant, waterproofing}`. Must lie on the edge of the stone
   field (stone one side only); sealant and backer rod must fit where both faces exist; adjacent
   system on its own support, either panel replaceable without removing the other.
+- **L and Z bracket systems in the typical sections** (`installation.bracket_leg_mm`,
+  `bracket_thickness_mm`, `bracket_width_mm`, Z also `bracket_clearance_mm` = outer flange to stone
+  back; `typical_sections.bracket_edge_offset_mm` replaces the channel offset). One bracket at each
+  horizontal joint (support below the stone, restraint above), bolted to the substrate; the stone
+  fixing is the `edge_fixing` anchor when given, otherwise a hold. Conflicts: thickness vs leg,
+  Z flange vs cavity, offset vs bracket width and stone size. Omega and the other details (corner,
+  base, crown, joints, fire stop, junction) on bracket walls stay `SYSTEM_DETAIL_NOT_IMPLEMENTED`.
 - **Site survey (SV-A..SV-D)** (`gres_engine/site_survey.py`, `site_survey` in the result):
   every missing millimetre value of a detail (shared installation values once per wall) plus six
   substrate offset points per wall (corners and mid-span, bottom and top), numbered `?n` on the
@@ -142,7 +149,7 @@ Enter the verified width and height of one solid wall segment, choose the system
 
 ## Verification
 
-Current (8 Dec 2026): 167 + 127 GRES engine tests pass; CI (`.github/workflows/gres.yml`) runs
+Current (9 Dec 2026): 167 + 150 GRES engine tests pass; CI (`.github/workflows/gres.yml`) runs
 both. The paragraphs below are the historical v1.4/v1.5 record.
 
 61 tests passed, zero skipped, using the actual supplied fixtures/AR-509.pdf and real FastAPI TestClient (see test-results.txt; this is the v1.4 merge run, reproduced independently by a second review pass using direct calls into cladding.py/drawing_engine.py against the same fixture and assertions, since a real FastAPI install was unavailable in that review environment). JavaScript syntax passed. White interface and module inputs checked in a local browser. Tests include PDF/ZIP processing, correct sheet numbering, natural-stone filtering (ECLM-01 is not a proposed stone zone), archive failures/limits, variable wall widths, separate channel layers, and 30mm survey setting-out.
