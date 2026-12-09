@@ -213,7 +213,7 @@ def picks_page(user: Dict[str, Any], draft: Dict[str, Any]) -> str:
     def inp(k, label, typ, val, group=""):
         return f"<label>{_esc(label)}<input name='{group}{k}' type='{typ}' step='any' value='{_esc(val)}'></label>"
     form = "".join(inp(*f) for f in fields) + "<h3>Installation (all walls)</h3>" + "".join(inp(*f, group="installation.") for f in inst)
-    return f"""<!doctype html><html lang=en><head><meta charset=utf-8><title>Picked geometry - Golden Rock</title>
+    return f"""<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>Picked geometry - Golden Rock</title>
 <style>body{{font-family:system-ui,sans-serif;margin:24px;color:#20252a;background:#f4f5f6}}table{{border-collapse:collapse;background:#fff;width:100%}}
 td,th{{border:1px solid #d6dce1;padding:6px 8px;text-align:left}}.s{{font-size:12px;color:#555}}form{{background:#fff;border:1px solid #d6dce1;padding:16px;margin-top:16px;max-width:760px}}
 label{{display:inline-block;width:46%;margin:6px 2% 6px 0;font-size:13px}}input{{width:100%;padding:6px}}button{{margin-top:12px;padding:10px 18px;background:#1f5f8b;color:#fff;border:0;border-radius:6px}}
