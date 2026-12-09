@@ -38,8 +38,11 @@ Requires Python 3.11/3.12 and Poppler (`pdftotext`) on PATH. Dockerfile installs
 python -m pip install -r requirements.txt
 python -m pip install -r requirements-dev.txt
 python -m unittest discover -p "test_*.py"
+python -m unittest discover -s gres_engine
 python -m uvicorn main:app --host 127.0.0.1 --port 8133
 ```
+
+The second command runs the GRES engine suite, which CI also runs. Current test counts are in the summary of each GitHub Actions run (Python 3.11 and 3.12, plus a Docker build and `/health` check); the counts quoted under Verification below are from the v1.4/v1.5 releases.
 
 Open http://127.0.0.1:8133 on the same computer. Railway uses the existing Dockerfile/railway.toml. The web ZIP contains source files at its root: unpack and upload the files, not the ZIP itself. The AutoCAD bridge is supplied separately; update the backend before using GRDETAILS.
 
