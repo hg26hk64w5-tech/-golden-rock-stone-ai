@@ -47,9 +47,9 @@ class Rule(unittest.TestCase):
         # 9 channels from 100 below to 100 above the 7750 mm high part (reference: -100 .. 7850)
         self.assertTrue(all(c['y0'] == -100 and c['y1'] == 7850 for c in fl['channels']))
         self.assertAlmostEqual(fl['channel_length_m'], 9 * 7.95)
-        # a clip pair at every horizontal joint (16 joints incl. top and bottom) on each channel:
-        # 9 x 17 points x 2 = 306, the reference's 306 fixing symbols
-        self.assertEqual(fl['clips'], 306)
+        # one clip at every horizontal joint (17 incl. top and bottom) on each channel:
+        # 9 x 17 = 153, the reference's 153 fixing symbols for PART 5 (one per point; mirrored = orientation)
+        self.assertEqual(fl['clips'], 153)
 
     def test_narrow_column_gets_one_centre_channel(self):
         panels = [dict(id='a', bbox_mm=[0, 0, 430, 1000])]

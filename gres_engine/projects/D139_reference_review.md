@@ -56,20 +56,23 @@ and applied by `fixing_layout.py`:
 - two vertical U-channels (40 mm) per panel, **200 mm in from each vertical panel edge**; panels
   narrower than 540 mm get **one centre channel** (41 -> 20.5, 53 -> 26.5 cm);
 - each stone keeps its own 5 cm return strip (a corner strip is 5 + 41 + 5 = 51 cm);
-- a **clip pair at every horizontal joint** on every channel, on the channel centre;
+- **one clip at every horizontal joint** on every channel, on the channel centre (mirrored symbols give the clip orientation, not a second clip);
 - channels 100 mm past the stone at the bottom and top (parapet parts stop under the coping).
 
 Rule vs his channels: PART 3, 5, 6 **100 %**; PART 1 91 %; PART 4 83 %; PART 2 67 %; total
-80 / 89. PART 5 also matches his clip count (306) and channel length (9 x 7.95 m).
+80 / 89. PART 5 also matches his clip count (153) and channel length (9 x 7.95 m).
 Differences for the engineer: PART 1 end panels (78 cm) carry no channel on the reference
 (fixed from the next wall?); PART 2 head / TOP zone and PART 4 corners use fewer channels than
-the general rule. Sheet 1-14 shows single clips where the others show pairs.
+the general rule.
+
+Correction (2026-12-09): an earlier reading took mirrored clip symbols for pairs; every point carries one
+symbol, so clips = points (PART 5: 153, D139 total 1 556, not 3 112).
 
 ## Stone schedule and quantities (draft, 2026-12-09)
 `parts_schedule.py` turns the parts into stones: a thin face (< 10 cm) beside a stone is that
 stone's own return, so the stone is face + return (1175 + 50 = 1225 mm). One mark per identical
 stone (size, kind FACE / TOP / RETURN strip, shape, return edges). D139 draft: **652 stones,
 106 marks**, 271.67 of 274.59 m2 drawn scheduled (2.9 m2 thin pieces not assigned to a stone),
-**638.64 m U-channel, 3 112 clips** by the learned rule. 9 marks over the 700 mm panel height to
+**638.64 m U-channel, 1 556 clips** by the learned rule. 9 marks over the 700 mm panel height to
 check on the reference (e.g. 96 x 235 cm on PART 1 - possibly a missing joint line; PART 2 head
 stones 75-80 cm high). Sheets: SN stone schedule (1-16..1-20), QT quantities (1-21).

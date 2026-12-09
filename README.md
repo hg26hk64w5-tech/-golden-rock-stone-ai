@@ -1,18 +1,27 @@
 # Golden Rock Stone AI v1.6
 
+## RFI register from the review (v2.6)
+
+`gres_engine/rfi_register.py` builds the questions for the reference drawing's author from the
+checks themselves (area mismatch, oversized stones, channel positions vs the learned rule,
+missing bracket / anchor layout, plus document-control notes), each with sheet, evidence and
+impact, draws them on DQ sheets and exports a PDF. D139: 8 RFIs (`projects/D139_RFI_register.json`).
+Correction in this version: mirrored clip symbols are the clip orientation, one clip per point
+(D139: 1 556 clips; PART 5: 153 = the reference).
+
 ## Stone schedule and quantities from parts (v2.5)
 
 `gres_engine/parts_schedule.py`: stones from the parts' panels (thin faces are the stone's own
 returns), one mark per identical stone, oversized stones flagged; quantities per part (stated vs
 drawn area, stones, channel metres, clips) with a total. `redraw_dq` now adds the marks on the
 parts sheets, SN stone schedule sheets and a QT quantities sheet. D139 draft: 652 stones /
-106 marks / 638.64 m channel / 3 112 clips.
+106 marks / 638.64 m channel / 1 556 clips.
 
 ## Fixing layout learned from the reference (v2.4)
 
 `gres_engine/fixing_layout.py` + `drawing_styles/DQ_fixing.json`: the U-channel rule measured on
 the reference fixing sheets (two channels 200 mm from the panel edges, one centre channel under
-540 mm, each stone with its own return, a clip pair at every horizontal joint, 100 mm overhang).
+540 mm, each stone with its own return, one clip at every horizontal joint, 100 mm overhang).
 Reproduces 80 of the reference's 89 channels (PART 3/5/6 exactly). FL fixing layout sheets with
 channel positions in cm, channel metres and clip count are drawn in the DQ package and in
 `redraw_dq`; the rest is listed for the engineer in `projects/D139_reference_review.md`.
