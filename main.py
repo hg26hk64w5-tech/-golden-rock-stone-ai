@@ -244,7 +244,10 @@ def javascript():
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "service": "Golden Rock Stone AI"}
+    # Railway sets RAILWAY_GIT_COMMIT_SHA; the post-deploy smoke check (.github/workflows/smoke.yml)
+    # uses it to know the new deployment is the one answering.
+    return {"status": "ok", "service": "Golden Rock Stone AI",
+            "commit": os.environ.get("RAILWAY_GIT_COMMIT_SHA") or None}
 
 @app.get("/picks", response_class=HTMLResponse)
 def picks_page(http: Request):
