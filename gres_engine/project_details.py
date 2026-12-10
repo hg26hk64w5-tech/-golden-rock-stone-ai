@@ -82,6 +82,8 @@ def compile_package(raw, pkg):
                     holds=['FIXING_CONNECTION_DESIGN_PENDING','STRUCTURAL_REVIEW_PENDING','EDGE_AND_GROOVE_DESIGN_PENDING']))
         details+=_corner_details(raw,wall,panels,fix,cursor)
         details+=_base_details(raw,wall,panels,fix,cursor)
+        import wall_details
+        details+=wall_details.compile_wall(raw,wall,fix,cursor)
         comps,comp_missing=_fixing_components(fix)
         if comps:
             key=tuple(comps['value'])
@@ -89,8 +91,9 @@ def compile_package(raw, pkg):
             if g:g['walls'].append(wall['id'])
             else:schedule.append(dict(components=list(key),source=comps['source'],walls=[wall['id']]))
         for d in details:  # position on the wall's own elevation, for the callout bubbles on SD sheets
-            if d['wall_id']==wall['id'] and 'wall_point_mm' not in d:
-                d['elevation']=wall['elevation'];d['wall_point_mm']=(d['point_mm'][0]-cursor,d['point_mm'][1])
+            if d['wall_id']==wall['id'] and 'elevation' not in d:
+                d['elevation']=wall['elevation']
+                if d.get('point_mm') is not None:d['wall_point_mm']=(d['point_mm'][0]-cursor,d['point_mm'][1])
                 if comp_missing:
                     d['missing']=sorted(set(d['missing']+comp_missing));d['status']='RFI_REQUIRED'
                 elif comps:  # approved fixing components (verified project data) replace the design hold
@@ -268,7 +271,9 @@ def _base_details(raw,wall,panels,fix,cursor):
         sources=srcs,holds=['FIXING_CONNECTION_DESIGN_PENDING','STRUCTURAL_REVIEW_PENDING','EDGE_AND_GROOVE_DESIGN_PENDING'])]
 
 
-CORNER_JOINTS={'45_DEGREE_MITRE':'45 DEGREE MITRE','5MM_THEN_45_BIRDS_MOUTH':"5 MM THEN 45 DEGREE BIRD'S MOUTH"}
+CORNER_JOINTS={'45_DEGREE_MITRE':'45 DEGREE MITRE','5MM_THEN_45_BIRDS_MOUTH':"5 MM THEN 45 DEGREE BIRD'S MOUTH",
+               'BUTT':'BUTT JOINT','QUIRK_MITRE':'QUIRK MITRE'}
+CORNER_SIZE_FIELDS=('corner_joint_mm','quirk_mm')  # optional sizes for BUTT / QUIRK_MITRE
 BIRDS_MOUTH_NOSE_MM=5  # defined by the approved option name itself (knowledge.corner_options)
 
 
@@ -285,9 +290,17 @@ def _corner_details(raw,wall,panels,fix,cursor):
         elif c['corner_joint']['value'] not in CORNER_JOINTS:missing+=['CORNER_JOINT_UNSUPPORTED']
         if not _usable('waterproofing',c.get('waterproofing')):missing+=['corner.waterproofing']
         missing+=['installation.'+f for f in FIXING_FIELDS if not _usable(f,fix.get(f))]
-        if c['kind']=='INTERNAL':missing+=['INTERNAL_CORNER_DETAIL_NOT_IMPLEMENTED']
         if wall['fixing_system']!='U_CHANNEL':missing+=['SYSTEM_DETAIL_NOT_IMPLEMENTED']
         values={f:d['value'] for f in FIXING_FIELDS if _usable(f,(d:=fix.get(f)))}
+        for f in CORNER_SIZE_FIELDS:
+            if f in c:
+                if _usable(f,c[f]) and c[f]['value']>0:values[f]=c[f]['value']
+                else:missing+=['corner.'+f]
+        cj=c['corner_joint']['value'] if _usable('corner_joint',c.get('corner_joint')) else None
+        if cj in CORNER_JOINTS:
+            from wall_details import corner_joint_checks
+            missing+=corner_joint_checks('INTERNAL_CORNER' if c['kind']=='INTERNAL' else 'WALL_CORNER',cj,values)
+            if cj=='QUIRK_MITRE' and 'quirk_mm' in values and values['quirk_mm']>=wall['stone_thickness_mm']:missing+=['QUIRK_TOO_DEEP']
         for f in OPTIONAL_FIXING_FIELDS:
             if f in fix:
                 if _usable(f,fix[f]):values[f]=fix[f]['value']
@@ -303,13 +316,13 @@ def _corner_details(raw,wall,panels,fix,cursor):
         token=hashlib.sha256((raw['id']+'\0'+wall['id']+'\0'+c['id']+'\0WALL_CORNER').encode()).hexdigest()[:12].upper()
         edge=0 if c['position']=='LEFT' else wall['width'];tol=wall.get('kerf_mm',0)/2+.01
         adjacent=[p['id'] for p in panels if abs((p['bbox_mm'][0] if c['position']=='LEFT' else p['bbox_mm'][2])-edge)<=tol]
-        out.append(dict(id='D-'+token,wall_id=wall['id'],opening_id=c['id'],side='WALL_CORNER',
+        out.append(dict(id='D-'+token,wall_id=wall['id'],opening_id=c['id'],side='INTERNAL_CORNER' if c['kind']=='INTERNAL' else 'WALL_CORNER',
             corner_kind=c['kind'],corner_position=c['position'],corner_joint=joint,
             missing=sorted(set(missing)),status='RFI_REQUIRED' if missing else 'COORDINATION_DRAFT',
             values=values,stone_thickness_mm=wall['stone_thickness_mm'],point_mm=(cursor+edge,wall['height']/2),
             panel_ids=adjacent,opening_kind='WALL',substrate=wall.get('substrate'),
             specs={'waterproofing':c['waterproofing']['value']} if _usable('waterproofing',c.get('waterproofing')) else {},
-            sources={**{'corner.'+f:c[f]['source'] for f in ('corner_joint','waterproofing') if _usable(f,c.get(f))},
+            sources={**{'corner.'+f:c[f]['source'] for f in ('corner_joint','waterproofing',*CORNER_SIZE_FIELDS) if _usable(f,c.get(f))},
                      **{'installation.'+f:fix[f]['source'] for f in (*FIXING_FIELDS,*OPTIONAL_FIXING_FIELDS) if _usable(f,fix.get(f))}},
             holds=['FIXING_CONNECTION_DESIGN_PENDING','STRUCTURAL_REVIEW_PENDING','EDGE_AND_GROOVE_DESIGN_PENDING']))
     return out
@@ -367,7 +380,9 @@ TITLES={'JAMB_LEFT':'SECTION: TYPICAL {k} JAMB DETAIL (LEFT)','JAMB_RIGHT':'SECT
 
 
 def section_title(d):
-    return TITLES[d['side']].format(k=d.get('opening_kind','OPENING'))
+    if d['side'] in TITLES:return TITLES[d['side']].format(k=d.get('opening_kind','OPENING'))
+    import drawing_methods as dm  # wall-level details (wall_details): title from the method database
+    return dm.load()['detail_types'][d['side']]['title']
 
 
 def _title_bubble(block,d):
@@ -413,10 +428,14 @@ def draw_corner(block,d):
     block.add_lwpolyline([(-L,1),(1,1),(1,-L)],dxfattribs={'layer':'GR-SECTION-WATERPROOF'})
     # stone legs meeting at the approved corner joint
     T=cav+t
-    if d['corner_joint']=='5MM_THEN_45_BIRDS_MOUTH':
-        n=BIRDS_MOUTH_NOSE_MM
+    if d['corner_joint'] in ('5MM_THEN_45_BIRDS_MOUTH','QUIRK_MITRE'):
+        n=BIRDS_MOUTH_NOSE_MM if d['corner_joint']=='5MM_THEN_45_BIRDS_MOUTH' else v['quirk_mm']
         A=[(-L,cav),(cav,cav),(T-n,T-n),(T-n,T),(-L,T)]
         B=[(cav,-L),(T,-L),(T,T),(T-n,T),(T-n,T-n),(cav,cav)]
+    elif d['corner_joint']=='BUTT':  # leg A runs through and covers the end of leg B
+        j=v['corner_joint_mm']
+        A=[(-L,cav),(T,cav),(T,T),(-L,T)]
+        B=[(cav,-L),(T,-L),(T,cav-j),(cav,cav-j)]
     else:
         A=[(-L,cav),(cav,cav),(T,T),(-L,T)];B=sw(A)
     for leg in (A,B):
@@ -448,6 +467,10 @@ def draw_corner(block,d):
     _dim(block,(cx-cw/2,y_web),(cx+cw/2,y_web),(0,T+30))
     if d['corner_joint']=='5MM_THEN_45_BIRDS_MOUTH':
         _dim(block,(T-BIRDS_MOUTH_NOSE_MM,T),(T,T),(0,T+30))
+    elif d['corner_joint']=='QUIRK_MITRE':
+        _dim(block,(T-v['quirk_mm'],T),(T,T),(0,T+30))
+    elif d['corner_joint']=='BUTT':
+        _dim(block,(T,cav-v['corner_joint_mm']),(T,cav),(T+60,0),90)
     # labels: leg A items on the left (right-aligned), the corner joint on the right
     labels=[((-L*.6,-120),'SUBSTRATE: '+str(d.get('substrate') or 'PER PROJECT')),
             ((-L*.85,1),'WATERPROOFING: '+d.get('specs',{}).get('waterproofing','RFI')),
@@ -691,12 +714,12 @@ def _callouts_on_elevations(doc,package):
         if v.get('callouts')=='outside':  # small-scale view: bubbles in rows outside the facade
             bx0,by0,bx1,by1=v['bbox'];gap=CALLOUT_R+5
             side=d['side'];pos=d.get('corner_position')
-            if side=='JAMB_LEFT' or (side=='WALL_CORNER' and pos=='LEFT'):cx,cy,step=bx0-gap,py,(0,1)
-            elif side=='JAMB_RIGHT' or side=='WALL_CORNER':cx,cy,step=bx1+gap,py,(0,1)
+            if side=='JAMB_LEFT' or (side in ('WALL_CORNER','INTERNAL_CORNER') and pos=='LEFT'):cx,cy,step=bx0-gap,py,(0,1)
+            elif side=='JAMB_RIGHT' or side in ('WALL_CORNER','INTERNAL_CORNER'):cx,cy,step=bx1+gap,py,(0,1)
             elif side=='HEAD':cx,cy,step=px,by1+gap,(1,0)
             else:cx,cy,step=px,by0-gap,(1,0)
             dx,dy=cx-px,cy-py
-        elif d['side']=='WALL_CORNER':dx,dy=(-18 if d.get('corner_position')=='LEFT' else 18),25
+        elif d['side'] in ('WALL_CORNER','INTERNAL_CORNER'):dx,dy=(-18 if d.get('corner_position')=='LEFT' else 18),25
         elif d['side']=='WALL_BASE':dx,dy=30,-24
         else:dx,dy=CALLOUT_OFFSET.get(d['side'],(14,0))
         r=CALLOUT_R;L0=(dx*dx+dy*dy)**.5 or 1;ux,uy=dx/L0,dy/L0
@@ -724,6 +747,11 @@ def _callouts_on_elevations(doc,package):
         t=lay.add_text(bottom,height=1.8,dxfattribs={'layer':layer});t.set_placement((cx,cy-1.2),align=TextEntityAlignment.TOP_CENTER)
 
 
+def wall_details_kinds():
+    import wall_details
+    return wall_details.KIND_GROUP
+
+
 CELL_W,CELL_H=290,98  # drawing area of one detail band on the A3 DT sheet (mm)
 
 
@@ -732,7 +760,8 @@ def _draw_at_standard_scale(doc,d,cell_h=None):
     at that scale; if not, redraw for the next standard scale. Returns (block, n, extents)."""
     global _N
     from drafting_standards import choose_scale
-    draw={'WALL_CORNER':draw_corner,'WALL_BASE':draw_base}.get(d['side'],draw_section)
+    import wall_details
+    draw={'WALL_CORNER':draw_corner,'WALL_BASE':draw_base,**wall_details.DRAW}.get(d['side'],draw_section)
     n=5;tried=set()
     try:
         while True:
@@ -753,7 +782,8 @@ def annotate_package(doc, package):
     from ezdxf import bbox
     from drafting_standards import scale_label
     colors={'STONE':7,'FRAME':3,'CHANNEL':1,'SUBSTRATE':8,'WATERPROOF':4,'DIM':2,'BREAK':8,'NOTE':7,'RFI':6,'LINK':5,'SEALANT':6,
-            'LEADER':5,'LABEL':5,'TITLE':7,'FIXING':1,'INSULATION':51,'MORTAR':9,'SUPPORT':6,'GROUND':8}
+            'LEADER':5,'LABEL':5,'TITLE':7,'FIXING':1,'INSULATION':51,'MORTAR':9,'SUPPORT':6,'GROUND':8,
+            'BLOCK':8,'OTHER':4,'FIRESTOP':40}
     for name,color in colors.items():
         layer='GR-SECTION-'+name
         if layer not in doc.layers:doc.layers.add(layer,color=color)
@@ -790,7 +820,9 @@ def annotate_package(doc, package):
                 summary=[f"Stone: {d['stone_thickness_mm']:g} mm",f"Cavity: {v['cavity_mm']:g} mm",f"Ground clearance: {v['ground_clearance_mm']:g} mm",f"Start angle: L{v['start_angle_leg_mm']:g} x {v['start_angle_leg_mm']:g} x {v['start_angle_thickness_mm']:g}",f"U: {v['channel_width_mm']:g} x {v['channel_depth_mm']:g} x {v['channel_gauge_mm']:g}"]
                 if 'mortar_backfill_mm' in v:summary.append(f"Mortar backfill: {v['mortar_backfill_mm']:g} mm")
                 if 'insulation_termination_mm' in v:summary.append(f"Insulation from: +{v['insulation_termination_mm']:g} mm")
-            elif d['side']=='WALL_CORNER':
+            elif d['side'] in wall_details_kinds():
+                import wall_details;summary=wall_details.summary(d)
+            elif d['side'] in ('WALL_CORNER','INTERNAL_CORNER'):
                 summary=[f"Stone: {d['stone_thickness_mm']:g} mm",f"Cavity: {v['cavity_mm']:g} mm",f"U: {v['channel_width_mm']:g} x {v['channel_depth_mm']:g} x {v['channel_gauge_mm']:g}",f"Corner: {d['corner_kind']} {d['corner_position']}",'Joint: '+CORNER_JOINTS[d['corner_joint']]]
             else:
                 summary=[f"Stone: {d['stone_thickness_mm']:g} mm",f"Joint: {v['joint_mm']:g} mm",f"Return: {v['return_depth_mm']:g} mm",f"Frame offset: {v['frame_offset_mm']:g} mm",f"Frame: {v['frame_depth_mm']:g} x {v['frame_width_mm']:g}",f"Cavity: {v['cavity_mm']:g} mm",f"U: {v['channel_width_mm']:g} x {v['channel_depth_mm']:g} x {v['channel_gauge_mm']:g}"]
@@ -802,6 +834,7 @@ def annotate_package(doc, package):
                 sheet.add_text(line,height=2.5 if len(line)*2.5*1.05<=98 else 1.8,dxfattribs={'insert':(x+300,y+H-20-n*6)})
         # right column stays clear of the title block in the bottom-right corner
         sheet.add_text('Fixing: see fixing schedule; edge work pending' if d.get('fixing_approved') else 'Fixing connections / edge machining: design pending',height=1.8,dxfattribs={'insert':(x+300,y+H-20-len(summary)*6),'layer':'GR-SECTION-RFI'})
+        if d.get('point_mm') is None:continue  # no verified position on the elevation: no model-space link
         px,py=d['point_mm'];side=d['side'];dx=-150 if side=='JAMB_LEFT' or d.get('corner_position')=='LEFT' else 150
         dy=100 if side=='HEAD' else (-140 if side in ('SILL','THRESHOLD','BASE','WALL_BASE') else 80)
         layer='GR-SECTION-RFI' if d['missing'] else 'GR-SECTION-LINK'

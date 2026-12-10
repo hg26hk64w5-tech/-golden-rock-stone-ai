@@ -74,9 +74,12 @@ def add_section_rfis(register, detail_package):
         if detail['status'] == 'RFI_REQUIRED' and detail['side'] == 'WALL_BASE':
             register['wall_rfis'].append(dict(detail_id=detail['id'], wall_id=detail['wall_id'],
                 side='WALL_BASE', missing=list(detail['missing'])))
-        elif detail['status'] == 'RFI_REQUIRED' and detail['side'] == 'WALL_CORNER':
+        elif detail['status'] == 'RFI_REQUIRED' and detail['side'] in ('WALL_CORNER', 'INTERNAL_CORNER'):
             register['corner_rfis'].append(dict(detail_id=detail['id'], wall_id=detail['wall_id'],
                 corner_id=detail['opening_id'], missing=list(detail['missing'])))
+        elif detail['status'] == 'RFI_REQUIRED' and (detail['wall_id'], detail['opening_id']) not in records_by_opening:
+            register['wall_rfis'].append(dict(detail_id=detail['id'], wall_id=detail['wall_id'],   # wall-level details
+                side=detail['side'], missing=list(detail['missing'])))
         elif detail['status'] == 'RFI_REQUIRED':
             record = records_by_opening[detail['wall_id'], detail['opening_id']]
             record['section_rfis'].append(dict(

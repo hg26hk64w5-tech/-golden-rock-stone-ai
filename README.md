@@ -1,5 +1,22 @@
 # Golden Rock Stone AI v1.6
 
+## Fourteen more typical details (v2.8)
+
+`gres_engine/wall_details.py` draws the details a facade package needs beyond openings, base
+and external corners, each from verified data only: internal corner (mitre / butt), coping /
+parapet (fall, overhangs, optional bed and drip), bracket + anchor (concrete or AAC block hatch),
+typical horizontal section (vertical joint, channel distance from the stone edge), typical
+vertical section (horizontal joint, kerfs, clip), fire stop at slab, vertical and horizontal
+movement joints (sealant + backer rod), weep holes, soffit (hung channel, safety fixing),
+column and beam cladding, interface with another finish, drip groove at head, service
+penetration (elevation). External corners also take BUTT and QUIRK MITRE.
+
+Input: `wall['details'] = [{id, kind, x_mm?, y_mm?, <field>: datum ...}]`. Fields, specs and
+the physical conflict rules (bracket short of the channel, clip thicker than the joint, drip
+outside the overhang, weep below the stone ...) are in `drawing_methods/methods.json`
+(datum groups + rule set DETAILS); `drawing_methods.resolve()` decides draw or RFI, and the
+method and drafting audits check every block. Wall-level RFIs go to the coordination register.
+
 ## Irregular parts in the engine (v2.7)
 
 A wall can now carry its panels explicitly (`wall['panels'] = {value, verified, source}`):

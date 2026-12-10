@@ -56,7 +56,8 @@
     },
     "GR-SECTION-SEALANT": {
       "color": 6,
-      "role": "sealant + backer rod"
+      "role": "sealant + backer rod",
+      "material": "SEALANT"
     },
     "GR-SECTION-GROUND": {
       "color": 8,
@@ -94,6 +95,21 @@
     "GR-SECTION-LINK": {
       "color": 5,
       "role": "callout links on elevations"
+    },
+    "GR-SECTION-BLOCK": {
+      "color": 8,
+      "role": "block / AAC masonry substrate",
+      "material": "BLOCK"
+    },
+    "GR-SECTION-OTHER": {
+      "color": 4,
+      "role": "adjacent finish by others",
+      "material": "OTHER_FINISH"
+    },
+    "GR-SECTION-FIRESTOP": {
+      "color": 40,
+      "role": "fire-rated cavity barrier",
+      "material": "FIRESTOP"
     }
   },
   "materials": {
@@ -152,6 +168,34 @@
       "hatch_color": 8,
       "scale": 2.0,
       "label": "FINISHED GROUND LEVEL"
+    },
+    "BLOCK": {
+      "layer": "GR-SECTION-BLOCK",
+      "hatch": "AR-B816",
+      "hatch_color": 8,
+      "scale": 0.5,
+      "label": "SUBSTRATE: {spec}"
+    },
+    "OTHER_FINISH": {
+      "layer": "GR-SECTION-OTHER",
+      "hatch": "ANSI37",
+      "hatch_color": 4,
+      "scale": 1.5,
+      "label": "OTHER FINISH: {spec}"
+    },
+    "FIRESTOP": {
+      "layer": "GR-SECTION-FIRESTOP",
+      "hatch": "SOLID",
+      "hatch_color": 40,
+      "scale": 1.0,
+      "label": "FIRE BARRIER: {spec}"
+    },
+    "SEALANT": {
+      "layer": "GR-SECTION-SEALANT",
+      "hatch": "SOLID",
+      "hatch_color": 6,
+      "scale": 1.0,
+      "label": "SEALANT: {spec}"
     }
   },
   "label_templates": {
@@ -340,7 +384,185 @@
         "corner_joint",
         "waterproofing"
       ],
-      "prefix": "corner"
+      "prefix": "corner",
+      "optional": [
+        "corner_joint_mm",
+        "quirk_mm"
+      ]
+    },
+    "coping": {
+      "source": "wall.details[] kind coping",
+      "fields": [
+        "coping_thickness_mm",
+        "parapet_width_mm",
+        "front_overhang_mm",
+        "back_overhang_mm",
+        "fall_mm"
+      ],
+      "specs": [
+        "coping_fixing",
+        "waterproofing"
+      ],
+      "prefix": "coping",
+      "optional": [
+        "bed_mm",
+        "drip_width_mm",
+        "drip_depth_mm",
+        "drip_setback_mm"
+      ],
+      "requires_with": {
+        "drip_width_mm": "coping.drip_depth_mm",
+        "drip_depth_mm": "coping.drip_setback_mm",
+        "drip_setback_mm": "coping.drip_width_mm"
+      }
+    },
+    "anchor": {
+      "source": "wall.details[] kind anchor",
+      "fields": [
+        "bracket_projection_mm",
+        "bracket_flange_mm",
+        "bracket_thickness_mm",
+        "anchor_diameter_mm",
+        "anchor_embedment_mm"
+      ],
+      "specs": [
+        "substrate_kind",
+        "anchor_type"
+      ],
+      "prefix": "anchor"
+    },
+    "hsection": {
+      "source": "wall.details[] kind section",
+      "fields": [
+        "vertical_joint_mm",
+        "channel_edge_mm"
+      ],
+      "specs": [],
+      "prefix": "section"
+    },
+    "vsection": {
+      "source": "wall.details[] kind section",
+      "fields": [
+        "horizontal_joint_mm",
+        "kerf_depth_mm",
+        "kerf_width_mm",
+        "clip_thickness_mm"
+      ],
+      "specs": [
+        "joint_type"
+      ],
+      "prefix": "section"
+    },
+    "firestop": {
+      "source": "wall.details[] kind firestop",
+      "fields": [
+        "barrier_height_mm",
+        "slab_thickness_mm"
+      ],
+      "specs": [
+        "barrier_spec"
+      ],
+      "prefix": "firestop"
+    },
+    "movement": {
+      "source": "wall.details[] kind movement",
+      "fields": [
+        "structural_joint_mm",
+        "stone_joint_mm",
+        "sealant_depth_mm"
+      ],
+      "specs": [
+        "sealant"
+      ],
+      "prefix": "movement"
+    },
+    "weep": {
+      "source": "wall.details[] kind weep",
+      "fields": [
+        "ground_clearance_mm",
+        "weep_diameter_mm",
+        "weep_spacing_mm",
+        "weep_height_mm"
+      ],
+      "specs": [],
+      "prefix": "weep"
+    },
+    "soffit": {
+      "source": "wall.details[] kind soffit",
+      "fields": [
+        "soffit_cavity_mm",
+        "soffit_joint_mm"
+      ],
+      "specs": [
+        "hanger",
+        "safety_fixing"
+      ],
+      "prefix": "soffit"
+    },
+    "column": {
+      "source": "wall.details[] kind column",
+      "fields": [
+        "column_width_mm",
+        "column_depth_mm"
+      ],
+      "specs": [
+        "corner_joint"
+      ],
+      "prefix": "column",
+      "optional": [
+        "corner_joint_mm"
+      ]
+    },
+    "beam": {
+      "source": "wall.details[] kind beam",
+      "fields": [
+        "beam_width_mm",
+        "beam_depth_mm"
+      ],
+      "specs": [
+        "corner_joint",
+        "safety_fixing"
+      ],
+      "prefix": "beam",
+      "optional": [
+        "corner_joint_mm"
+      ]
+    },
+    "interface": {
+      "source": "wall.details[] kind interface",
+      "fields": [
+        "interface_joint_mm",
+        "other_thickness_mm"
+      ],
+      "specs": [
+        "other_material",
+        "sealant"
+      ],
+      "prefix": "interface"
+    },
+    "drip": {
+      "source": "wall.details[] kind drip",
+      "fields": [
+        "drip_return_mm",
+        "drip_width_mm",
+        "drip_depth_mm",
+        "drip_setback_mm"
+      ],
+      "specs": [],
+      "prefix": "drip"
+    },
+    "service": {
+      "source": "wall.details[] kind service",
+      "fields": [
+        "service_width_mm",
+        "service_height_mm",
+        "service_clearance_mm"
+      ],
+      "specs": [
+        "service",
+        "sealant"
+      ],
+      "prefix": "service"
     }
   },
   "signed_fields": [
@@ -348,14 +570,56 @@
     "threshold_level_mm"
   ],
   "positive_fields": [
-    "joint_mm",
+    "anchor_diameter_mm",
+    "anchor_embedment_mm",
+    "back_overhang_mm",
+    "barrier_height_mm",
+    "beam_depth_mm",
+    "beam_width_mm",
+    "bracket_flange_mm",
+    "bracket_projection_mm",
+    "bracket_thickness_mm",
+    "cavity_mm",
+    "channel_depth_mm",
+    "channel_edge_mm",
+    "channel_gauge_mm",
+    "channel_width_mm",
+    "clip_thickness_mm",
+    "column_depth_mm",
+    "column_width_mm",
+    "coping_thickness_mm",
+    "corner_joint_mm",
+    "drip_depth_mm",
+    "drip_return_mm",
+    "drip_setback_mm",
+    "drip_width_mm",
+    "fall_mm",
     "frame_depth_mm",
     "frame_width_mm",
+    "front_overhang_mm",
+    "ground_clearance_mm",
+    "horizontal_joint_mm",
+    "interface_joint_mm",
+    "joint_mm",
+    "kerf_depth_mm",
+    "kerf_width_mm",
+    "other_thickness_mm",
+    "parapet_width_mm",
+    "quirk_mm",
     "return_depth_mm",
-    "cavity_mm",
-    "channel_width_mm",
-    "channel_depth_mm",
-    "channel_gauge_mm"
+    "sealant_depth_mm",
+    "service_clearance_mm",
+    "service_height_mm",
+    "service_width_mm",
+    "slab_thickness_mm",
+    "soffit_cavity_mm",
+    "soffit_joint_mm",
+    "stone_joint_mm",
+    "structural_joint_mm",
+    "vertical_joint_mm",
+    "weep_diameter_mm",
+    "weep_height_mm",
+    "weep_spacing_mm"
   ],
   "rule_sets": {
     "INSTALLATION": [
@@ -423,6 +687,88 @@
         "id": "BIRDS_MOUTH_STONE_TOO_THIN",
         "fail_if": "corner_joint == '5MM_THEN_45_BIRDS_MOUTH' and stone_thickness_mm <= 5",
         "why": "Stone too thin for a 5 mm nose."
+      },
+      {
+        "id": "QUIRK_TOO_DEEP",
+        "fail_if": "corner_joint == 'QUIRK_MITRE' and quirk_mm >= stone_thickness_mm",
+        "why": "Quirk cut deeper than the stone."
+      }
+    ],
+    "DETAILS": [
+      {
+        "id": "COPING_DRIP_OUTSIDE_OVERHANG",
+        "fail_if": "drip_setback_mm + drip_width_mm >= front_overhang_mm",
+        "why": "Drip groove must sit under the front overhang."
+      },
+      {
+        "id": "COPING_DRIP_THROUGH_STONE",
+        "fail_if": "drip_depth_mm >= coping_thickness_mm",
+        "why": "Drip groove deeper than the coping."
+      },
+      {
+        "id": "BRACKET_SHORT_OF_CHANNEL",
+        "fail_if": "bracket_projection_mm <= cavity_mm - channel_clearance_mm - channel_depth_mm",
+        "why": "Bracket does not reach the channel."
+      },
+      {
+        "id": "BRACKET_CLASH_WITH_STONE",
+        "fail_if": "bracket_projection_mm >= cavity_mm",
+        "why": "Bracket touches the back of the stone."
+      },
+      {
+        "id": "BRACKET_THICKER_THAN_FLANGE",
+        "fail_if": "bracket_thickness_mm >= bracket_flange_mm",
+        "why": "Bracket thickness not less than its flange."
+      },
+      {
+        "id": "CHANNEL_OUTSIDE_STONE",
+        "fail_if": "channel_edge_mm < channel_width_mm / 2",
+        "why": "Channel centre too close to the stone edge: channel not under the stone."
+      },
+      {
+        "id": "KERF_WIDER_THAN_STONE",
+        "fail_if": "kerf_width_mm >= stone_thickness_mm",
+        "why": "Kerf cuts through the stone."
+      },
+      {
+        "id": "CLIP_THICKER_THAN_KERF",
+        "fail_if": "clip_thickness_mm > kerf_width_mm",
+        "why": "Clip does not fit the kerf."
+      },
+      {
+        "id": "CLIP_THICKER_THAN_JOINT",
+        "fail_if": "clip_thickness_mm >= horizontal_joint_mm",
+        "why": "Clip plate does not pass through the joint."
+      },
+      {
+        "id": "STONE_JOINT_NARROWER_THAN_STRUCTURAL_JOINT",
+        "fail_if": "stone_joint_mm < structural_joint_mm",
+        "why": "Stone joint cannot take the structural movement."
+      },
+      {
+        "id": "SEALANT_DEEPER_THAN_STONE",
+        "fail_if": "sealant_depth_mm >= stone_thickness_mm",
+        "why": "Sealant deeper than the stone joint."
+      },
+      {
+        "id": "WEEP_BELOW_STONE",
+        "fail_if": "weep_height_mm - weep_diameter_mm / 2 <= ground_clearance_mm",
+        "why": "Weep hole not inside the first stone."
+      },
+      {
+        "id": "SOFFIT_CAVITY_TOO_SMALL",
+        "fail_if": "soffit_cavity_mm < channel_clearance_mm + channel_depth_mm",
+        "why": "Channel does not fit above the soffit stone."
+      },
+      {
+        "id": "DRIP_OUTSIDE_RETURN",
+        "fail_if": "drip_setback_mm + drip_width_mm >= drip_return_mm",
+        "why": "Drip groove outside the head return."
+      },
+      {
+        "id": "DRIP_THROUGH_STONE",
+        "fail_if": "drip_depth_mm >= stone_thickness_mm",
+        "why": "Drip groove deeper than the stone."
       }
     ]
   },
@@ -436,6 +782,14 @@
       "constant_dims_mm": [
         5
       ]
+    },
+    "BUTT": {
+      "label": "BUTT JOINT",
+      "constant_dims_mm": []
+    },
+    "QUIRK_MITRE": {
+      "label": "QUIRK MITRE",
+      "constant_dims_mm": []
     }
   },
   "detail_types": {
@@ -678,13 +1032,35 @@
       ]
     },
     "INTERNAL_CORNER": {
-      "status": "RFI_UNTIL_SPECIFIED",
+      "status": "IMPLEMENTED",
+      "systems": [
+        "U_CHANNEL"
+      ],
+      "rule_sets": [
+        "INSTALLATION",
+        "CORNER"
+      ],
       "view": "HORIZONTAL_SECTION",
       "title": "SECTION: TYPICAL INTERNAL CORNER DETAIL",
-      "needs": [
-        "corner joint type for internal corners",
-        "waterproofing continuity",
-        "installation group"
+      "groups": [
+        "corner",
+        "installation"
+      ],
+      "components": [
+        "SUBSTRATE",
+        "WATERPROOF",
+        "INSULATION",
+        "CHANNEL",
+        "FIXING",
+        "STONE"
+      ],
+      "dimensions": [
+        "stone_thickness_mm",
+        "cavity_mm",
+        "channel_width_mm"
+      ],
+      "corner_kinds": [
+        "INTERNAL"
       ]
     },
     "CROWN": {
@@ -713,64 +1089,399 @@
       ]
     },
     "COPING": {
-      "status": "NOT_IMPLEMENTED",
+      "status": "IMPLEMENTED",
+      "systems": [
+        "U_CHANNEL"
+      ],
+      "rule_sets": [
+        "INSTALLATION",
+        "DETAILS"
+      ],
       "view": "VERTICAL_SECTION",
-      "title": "SECTION: TYPICAL COPING DETAIL",
-      "needs": [
-        "coping width",
-        "fall",
-        "drip groove",
-        "waterproofing termination"
+      "title": "SECTION: TYPICAL COPING / PARAPET DETAIL",
+      "groups": [
+        "coping",
+        "installation"
+      ],
+      "components": [
+        "SUBSTRATE",
+        "WATERPROOF",
+        "MORTAR",
+        "CHANNEL",
+        "FIXING",
+        "STONE"
+      ],
+      "dimensions": [
+        "coping_thickness_mm",
+        "front_overhang_mm",
+        "back_overhang_mm",
+        "fall_mm",
+        "parapet_width_mm"
       ]
     },
     "SOFFIT": {
-      "status": "NOT_IMPLEMENTED",
+      "status": "IMPLEMENTED",
+      "systems": [
+        "U_CHANNEL"
+      ],
+      "rule_sets": [
+        "INSTALLATION",
+        "DETAILS"
+      ],
       "view": "VERTICAL_SECTION",
       "title": "SECTION: TYPICAL SOFFIT DETAIL",
-      "needs": [
-        "soffit substrate",
-        "hanger/restraint design",
-        "edge return"
+      "groups": [
+        "soffit",
+        "installation"
+      ],
+      "components": [
+        "SUBSTRATE",
+        "CHANNEL",
+        "FIXING",
+        "STONE"
+      ],
+      "dimensions": [
+        "soffit_cavity_mm",
+        "soffit_joint_mm"
       ]
     },
     "MOVEMENT_JOINT_VERTICAL": {
-      "status": "NOT_IMPLEMENTED",
+      "status": "IMPLEMENTED",
+      "systems": [
+        "U_CHANNEL"
+      ],
+      "rule_sets": [
+        "INSTALLATION",
+        "DETAILS"
+      ],
       "view": "HORIZONTAL_SECTION",
       "title": "SECTION: TYPICAL VERTICAL MOVEMENT JOINT",
-      "needs": [
-        "movement joint width from design intent",
-        "sealant",
-        "backer rod"
+      "groups": [
+        "movement",
+        "installation"
+      ],
+      "components": [
+        "SUBSTRATE",
+        "WATERPROOF",
+        "SEALANT",
+        "CHANNEL",
+        "FIXING",
+        "STONE"
+      ],
+      "dimensions": [
+        "structural_joint_mm",
+        "stone_joint_mm",
+        "sealant_depth_mm"
       ]
     },
     "MOVEMENT_JOINT_HORIZONTAL": {
-      "status": "NOT_IMPLEMENTED",
+      "status": "IMPLEMENTED",
+      "systems": [
+        "U_CHANNEL"
+      ],
+      "rule_sets": [
+        "INSTALLATION",
+        "DETAILS"
+      ],
       "view": "VERTICAL_SECTION",
       "title": "SECTION: TYPICAL HORIZONTAL MOVEMENT JOINT",
-      "needs": [
-        "movement joint width from design intent",
-        "sealant",
-        "backer rod"
+      "groups": [
+        "movement",
+        "installation"
+      ],
+      "components": [
+        "SUBSTRATE",
+        "WATERPROOF",
+        "SEALANT",
+        "CHANNEL",
+        "FIXING",
+        "STONE"
+      ],
+      "dimensions": [
+        "structural_joint_mm",
+        "stone_joint_mm",
+        "sealant_depth_mm"
       ]
     },
     "TYPICAL_VERTICAL_SECTION": {
-      "status": "NOT_IMPLEMENTED",
+      "status": "IMPLEMENTED",
+      "systems": [
+        "U_CHANNEL"
+      ],
+      "rule_sets": [
+        "INSTALLATION",
+        "DETAILS"
+      ],
       "view": "VERTICAL_SECTION",
-      "title": "SECTION: TYPICAL VERTICAL SECTION",
-      "needs": [
-        "installation group",
-        "panel height",
-        "horizontal joint"
+      "title": "SECTION: TYPICAL VERTICAL SECTION AT HORIZONTAL JOINT",
+      "groups": [
+        "vsection",
+        "installation"
+      ],
+      "components": [
+        "SUBSTRATE",
+        "WATERPROOF",
+        "SUPPORT",
+        "CHANNEL",
+        "FIXING",
+        "STONE"
+      ],
+      "dimensions": [
+        "horizontal_joint_mm",
+        "kerf_depth_mm",
+        "kerf_width_mm",
+        "clip_thickness_mm"
       ]
     },
     "TYPICAL_HORIZONTAL_SECTION": {
-      "status": "NOT_IMPLEMENTED",
+      "status": "IMPLEMENTED",
+      "systems": [
+        "U_CHANNEL"
+      ],
+      "rule_sets": [
+        "INSTALLATION",
+        "DETAILS"
+      ],
       "view": "HORIZONTAL_SECTION",
       "title": "SECTION: TYPICAL HORIZONTAL SECTION",
-      "needs": [
-        "installation group",
-        "panel width",
-        "vertical joint"
+      "groups": [
+        "hsection",
+        "installation"
+      ],
+      "components": [
+        "SUBSTRATE",
+        "WATERPROOF",
+        "INSULATION",
+        "CHANNEL",
+        "FIXING",
+        "STONE"
+      ],
+      "dimensions": [
+        "vertical_joint_mm",
+        "channel_edge_mm",
+        "cavity_mm"
+      ]
+    },
+    "ANCHOR_BRACKET": {
+      "status": "IMPLEMENTED",
+      "systems": [
+        "U_CHANNEL"
+      ],
+      "rule_sets": [
+        "INSTALLATION",
+        "DETAILS"
+      ],
+      "view": "HORIZONTAL_SECTION",
+      "title": "SECTION: TYPICAL BRACKET AND ANCHOR DETAIL",
+      "groups": [
+        "anchor",
+        "installation"
+      ],
+      "components": [
+        "SUBSTRATE",
+        "BLOCK",
+        "WATERPROOF",
+        "INSULATION",
+        "SUPPORT",
+        "CHANNEL",
+        "FIXING",
+        "STONE"
+      ],
+      "dimensions": [
+        "bracket_projection_mm",
+        "anchor_embedment_mm",
+        "anchor_diameter_mm",
+        "bracket_thickness_mm",
+        "bracket_flange_mm"
+      ]
+    },
+    "FIRE_STOP": {
+      "status": "IMPLEMENTED",
+      "systems": [
+        "U_CHANNEL"
+      ],
+      "rule_sets": [
+        "INSTALLATION",
+        "DETAILS"
+      ],
+      "view": "VERTICAL_SECTION",
+      "title": "SECTION: TYPICAL FIRE STOP AT SLAB",
+      "groups": [
+        "firestop",
+        "installation"
+      ],
+      "components": [
+        "SUBSTRATE",
+        "WATERPROOF",
+        "INSULATION",
+        "FIRESTOP",
+        "CHANNEL",
+        "FIXING",
+        "STONE"
+      ],
+      "dimensions": [
+        "barrier_height_mm",
+        "slab_thickness_mm"
+      ]
+    },
+    "WEEP": {
+      "status": "IMPLEMENTED",
+      "systems": [
+        "U_CHANNEL"
+      ],
+      "rule_sets": [
+        "INSTALLATION",
+        "DETAILS"
+      ],
+      "view": "VERTICAL_SECTION",
+      "title": "SECTION: TYPICAL WEEP HOLE AT BASE",
+      "groups": [
+        "weep",
+        "installation"
+      ],
+      "components": [
+        "GROUND",
+        "SUBSTRATE",
+        "WATERPROOF",
+        "CHANNEL",
+        "FIXING",
+        "STONE"
+      ],
+      "dimensions": [
+        "ground_clearance_mm",
+        "weep_diameter_mm",
+        "weep_height_mm"
+      ]
+    },
+    "COLUMN": {
+      "status": "IMPLEMENTED",
+      "systems": [
+        "U_CHANNEL"
+      ],
+      "rule_sets": [
+        "INSTALLATION",
+        "DETAILS"
+      ],
+      "view": "HORIZONTAL_SECTION",
+      "title": "SECTION: TYPICAL COLUMN CLADDING",
+      "groups": [
+        "column",
+        "installation"
+      ],
+      "components": [
+        "SUBSTRATE",
+        "WATERPROOF",
+        "CHANNEL",
+        "FIXING",
+        "STONE"
+      ],
+      "dimensions": [
+        "column_width_mm",
+        "column_depth_mm",
+        "cavity_mm"
+      ]
+    },
+    "BEAM": {
+      "status": "IMPLEMENTED",
+      "systems": [
+        "U_CHANNEL"
+      ],
+      "rule_sets": [
+        "INSTALLATION",
+        "DETAILS"
+      ],
+      "view": "VERTICAL_SECTION",
+      "title": "SECTION: TYPICAL BEAM CLADDING",
+      "groups": [
+        "beam",
+        "installation"
+      ],
+      "components": [
+        "SUBSTRATE",
+        "CHANNEL",
+        "FIXING",
+        "STONE"
+      ],
+      "dimensions": [
+        "beam_width_mm",
+        "beam_depth_mm",
+        "cavity_mm"
+      ]
+    },
+    "MATERIAL_INTERFACE": {
+      "status": "IMPLEMENTED",
+      "systems": [
+        "U_CHANNEL"
+      ],
+      "rule_sets": [
+        "INSTALLATION",
+        "DETAILS"
+      ],
+      "view": "HORIZONTAL_SECTION",
+      "title": "SECTION: TYPICAL INTERFACE WITH OTHER FINISH",
+      "groups": [
+        "interface",
+        "installation"
+      ],
+      "components": [
+        "SUBSTRATE",
+        "OTHER_FINISH",
+        "SEALANT",
+        "CHANNEL",
+        "FIXING",
+        "STONE"
+      ],
+      "dimensions": [
+        "interface_joint_mm",
+        "other_thickness_mm"
+      ]
+    },
+    "DRIP": {
+      "status": "IMPLEMENTED",
+      "systems": [
+        "U_CHANNEL"
+      ],
+      "rule_sets": [
+        "INSTALLATION",
+        "DETAILS"
+      ],
+      "view": "VERTICAL_SECTION",
+      "title": "SECTION: TYPICAL DRIP GROOVE AT HEAD",
+      "groups": [
+        "drip",
+        "installation"
+      ],
+      "components": [
+        "SUBSTRATE",
+        "STONE"
+      ],
+      "dimensions": [
+        "drip_return_mm",
+        "drip_width_mm",
+        "drip_depth_mm",
+        "drip_setback_mm"
+      ]
+    },
+    "SERVICE_PENETRATION": {
+      "status": "IMPLEMENTED",
+      "systems": [],
+      "rule_sets": [
+        "DETAILS"
+      ],
+      "view": "ELEVATION",
+      "title": "SECTION: TYPICAL SERVICE PENETRATION (ELEVATION)",
+      "groups": [
+        "service"
+      ],
+      "components": [
+        "STONE",
+        "SEALANT",
+        "FIXING"
+      ],
+      "dimensions": [
+        "service_width_mm",
+        "service_height_mm",
+        "service_clearance_mm"
       ]
     }
   },

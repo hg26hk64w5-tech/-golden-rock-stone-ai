@@ -133,7 +133,10 @@
     "GR-GRID": "AXIS",
     "GR-HIDDEN": "HIDDEN",
     "VIEWPORTS": "NO_PLOT",
-    "Defpoints": "NO_PLOT"
+    "Defpoints": "NO_PLOT",
+    "GR-SECTION-BLOCK": "CUT",
+    "GR-SECTION-OTHER": "VISIBLE",
+    "GR-SECTION-FIRESTOP": "THIN"
   },
   "system_layers": [
     "0"
