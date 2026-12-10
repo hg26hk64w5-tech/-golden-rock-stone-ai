@@ -181,7 +181,7 @@ def generate(raw, approval_lookup, output_dir, language='en'):
         dq=raw.get('drawing_style')=='DQ'
         if dq:  # company house style: highlighted elevations, parts layouts, notes (house_style_dq)
             import house_style_dq
-            detail_package['walls_raw']=raw['walls']
+            detail_package['walls_raw']=raw['walls'];detail_package['anchor_rule']=raw.get('anchor_rule')
             house_style_dq.build_sheets(doc,pkg,detail_package)
             detail_package.pop('walls_raw',None)
         annotate(doc, coordination, detail_package['sheet_info'])

@@ -4007,6 +4007,7 @@
     }
    ],
    "preferred_panel_width_mm": 1595,
+   "substrate": "CONCRETE AND AAC BLOCK (MIXED)",
    "installation": {
     "fixing_components": {
      "value": [
@@ -6136,6 +6137,7 @@
     }
    ],
    "preferred_panel_width_mm": 1595,
+   "substrate": "CONCRETE AND AAC BLOCK (MIXED)",
    "installation": {
     "fixing_components": {
      "value": [
@@ -8122,6 +8124,7 @@
     }
    ],
    "preferred_panel_width_mm": 1595,
+   "substrate": "CONCRETE AND AAC BLOCK (MIXED)",
    "installation": {
     "fixing_components": {
      "value": [
@@ -9653,6 +9656,7 @@
     }
    ],
    "preferred_panel_width_mm": 1595,
+   "substrate": "CONCRETE AND AAC BLOCK (MIXED)",
    "installation": {
     "fixing_components": {
      "value": [
@@ -11179,6 +11183,7 @@
     }
    ],
    "preferred_panel_width_mm": 1595,
+   "substrate": "CONCRETE AND AAC BLOCK (MIXED)",
    "installation": {
     "fixing_components": {
      "value": [
@@ -11225,6 +11230,7 @@
   }
  ],
  "drawing_style": "DQ",
+ "anchor_rule": "ANCHOR TYPE AT EACH FIXING PER SUBSTRATE FOUND ON SITE: WEDGE ANCHOR IN CONCRETE, UNIVERSAL FRAME ANCHOR / FACADE SCREW IN AAC BLOCK (DQ-26-801 SHEETS 1-10 / 1-11). SIZES, SPACING AND CAPACITY AS PER THE APPROVED SUBMITTAL.",
  "excluded_parts": [
   {
    "part": "PART 4",

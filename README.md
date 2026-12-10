@@ -12,6 +12,9 @@ PL / FL per part, SN and QT from the stone schedule; CL dropped). Missing levels
 unconfirmed substrate no longer stop a DQ drawing: no level is drawn, and both stay open as
 release blockers (`LEVELS_NOT_PROVIDED`, `SUBSTRATE_NOT_CONFIRMED`, `deferred_rfis`). The
 default style still requires the four facades A-D.
+D139 substrate (client, 2026-12-10): concrete and AAC block, mixed, drawing unaffected. The
+profile's `substrate` fills every wall and its `anchor_rule` goes on NT-01 (wedge anchor in
+concrete, universal frame anchor / facade screw in AAC block, chosen at each fixing on site).
 
 `gres_engine/parts_payload.py` turns the parts read off DQ-26-801 into engine input
 (`projects/D139_payload_DRAFT.json`): PART 1, 2, 3, 5, 6; PART 4 left out (area RFI).

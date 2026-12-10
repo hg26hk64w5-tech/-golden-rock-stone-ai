@@ -46,5 +46,11 @@
     "+971 54 535 3600",
     "P.O.BOX 133573, ABU DHABI, UAE",
     "WWW.DQ-AE.COM"
-  ]
+  ],
+  "substrate": {
+    "value": "CONCRETE AND AAC BLOCK (MIXED)",
+    "verified": true,
+    "source": "Client decision 2026-12-10: walls are concrete and block; drawing unaffected",
+    "anchor_rule": "ANCHOR TYPE AT EACH FIXING PER SUBSTRATE FOUND ON SITE: WEDGE ANCHOR IN CONCRETE, UNIVERSAL FRAME ANCHOR / FACADE SCREW IN AAC BLOCK (DQ-26-801 SHEETS 1-10 / 1-11). SIZES, SPACING AND CAPACITY AS PER THE APPROVED SUBMITTAL."
+  }
 }

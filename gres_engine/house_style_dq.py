@@ -592,7 +592,9 @@ def notes_sheet(doc, package):
     ax0, ay0, ax1, ay1 = st['drawing_area']
     _text(lay, 'GENERAL NOTES', (ax0 + 4, ay1 - 8), 5.0, 'GR-TITLE')
     holds = sorted({h for d in package['details'] for h in d.get('holds', [])})
-    lines = general_notes() + method_notes() + ([f'HOLD: {h.replace("_", " ")}' for h in holds])
+    subs = sorted({w.get('substrate') for w in package.get('walls_raw', []) if w.get('substrate')})
+    site = ([f'SUBSTRATE: {" / ".join(subs)}.'] if subs else []) + ([package['anchor_rule']] if package.get('anchor_rule') else [])
+    lines = general_notes() + method_notes() + site + ([f'HOLD: {h.replace("_", " ")}' for h in holds])
     y = ay1 - 18
     for i, l in enumerate(lines, 1):
         h, parts = _fit_lines(f'{i:02d}. {l}', ax1 - ax0 - 10, (2.5, 1.8))

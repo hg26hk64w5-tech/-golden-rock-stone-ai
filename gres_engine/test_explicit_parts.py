@@ -79,7 +79,8 @@ class Payload(unittest.TestCase):
         for w in raw['walls']:
             self.assertTrue(w['panels']['verified'])
             self.assertIn('DRAWING', w['panels']['source'].upper())
-            self.assertNotIn('substrate', w)                               # not on the drawing -> RFI
+            self.assertEqual(w['substrate'], 'CONCRETE AND AAC BLOCK (MIXED)')   # client decision, from the profile
+        self.assertIn('WEDGE ANCHOR IN CONCRETE', raw['anchor_rule'])
         self.assertEqual(part_elevation('PART 12'), 'P12')
 
 
@@ -97,8 +98,22 @@ class Engine(unittest.TestCase):
         self.assertTrue(r['drafting_audit']['passed'], r['drafting_audit']['findings'])
         self.assertTrue(r['method_audit']['passed'], r['method_audit']['findings'])
         self.assertFalse(r['release_ready'])
-        for b in ('LEVELS_NOT_PROVIDED', 'SUBSTRATE_NOT_CONFIRMED'):
-            self.assertIn(b, r['blockers'])
+        self.assertIn('LEVELS_NOT_PROVIDED', r['blockers'])
+        self.assertNotIn('SUBSTRATE_NOT_CONFIRMED', r['blockers'])
+        self.assertEqual(r['deferred_rfis'], [])
+
+    def test_substrate_and_anchor_rule_on_notes(self):
+        t = [x.dxf.text for x in self.doc.layouts.get('NT-01').query('TEXT')]
+        self.assertTrue(any('SUBSTRATE: CONCRETE AND AAC BLOCK (MIXED).' in x for x in t))
+        self.assertTrue(any('WEDGE ANCHOR IN CONCRETE' in x for x in t))
+
+    def test_unknown_substrate_stays_open_without_stopping_the_drawing(self):
+        raw = copy.deepcopy(self.raw)
+        for w in raw['walls']:
+            w.pop('substrate')
+        r = generate(raw, lookup(raw), tempfile.mkdtemp())
+        self.assertEqual(r['status'], 'CAD_GENERATED')
+        self.assertIn('SUBSTRATE_NOT_CONFIRMED', r['blockers'])
         self.assertEqual(sorted(x['id'] for x in r['deferred_rfis']), ['RFI-WP5-SUBSTRATE', 'RFI-WP6-SUBSTRATE'])
 
     def test_exactly_the_given_panels(self):
@@ -133,8 +148,6 @@ class Engine(unittest.TestCase):
 
     def test_default_style_still_needs_four_facades(self):
         raw = dict(copy.deepcopy(self.raw), drawing_style=None)
-        for w in raw['walls']:
-            w['substrate'] = 'TEST ONLY'
         with self.assertRaises(ValueError):
             generate(raw, lookup(raw), tempfile.mkdtemp())
 

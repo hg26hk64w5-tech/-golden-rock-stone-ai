@@ -39,6 +39,10 @@ def validate_profile(p: Dict[str, Any]) -> list:
     for m in p.get('materials', []):
         if not ascii_ok(m.get('code')) or (m.get('description') is not None and not ascii_ok(m['description'])):
             errors.append(f'material {m.get("code")}: code / description must be plain ASCII text')
+    sb = p.get('substrate')
+    if sb is not None and (sb.get('verified') is not True or not ascii_ok(sb.get('value')) or not ascii_ok(sb.get('source'))
+                           or (sb.get('anchor_rule') is not None and not ascii_ok(sb['anchor_rule']))):
+        errors.append('substrate needs verified: true, a source and plain ASCII value / anchor_rule')
     fc = p.get('fixing_components')
     if fc is not None:
         if fc.get('verified') is not True or not ascii_ok(fc.get('source')) or not fc.get('value') or not all(ascii_ok(x) for x in fc['value']):
@@ -51,6 +55,12 @@ def apply_profile(raw: Dict[str, Any], profile: Dict[str, Any]) -> Dict[str, Any
     for k in TOP_LEVEL:
         if k in profile and profile[k] is not None and k not in out:
             out[k] = copy.deepcopy(profile[k])
+    sb = profile.get('substrate')
+    if sb:   # project-wide substrate (e.g. mixed concrete / block): walls that state their own keep it
+        for w in out.get('walls', []):
+            w.setdefault('substrate', sb['value'])
+        if sb.get('anchor_rule') and 'anchor_rule' not in out:
+            out['anchor_rule'] = sb['anchor_rule']
     fc = profile.get('fixing_components')
     if fc:
         datum = dict(value=list(fc['value']), verified=True, source=fc['source'])
