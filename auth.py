@@ -28,6 +28,8 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 
+import pwa
+
 log = logging.getLogger('golden_rock.auth')
 
 ROLES = ('engineer', 'reviewer', 'admin')
@@ -37,7 +39,8 @@ MIN_PASSWORD = 10
 MIN_ADMIN_BOOTSTRAP_PASSWORD = 12
 LOCK_FAILURES = 5
 LOCK_SECONDS = 15 * 60
-PUBLIC_PATHS = {'/health', '/login', '/logout'}
+# pwa.PUBLIC_PATHS: the phone-app manifest, service worker and icons (static, no project data).
+PUBLIC_PATHS = {'/health', '/login', '/logout', *pwa.PUBLIC_PATHS}
 SAFE_METHODS = {'GET', 'HEAD', 'OPTIONS'}
 _EMAIL_RE = re.compile(r'^[^@\s<>"]+@[^@\s<>"]+\.[^@\s<>"]+$')
 _SCRYPT = dict(n=2 ** 14, r=8, p=1, dklen=32)
@@ -373,7 +376,7 @@ def _login_page(message: str = '', email: str = '', nxt: str = '/') -> str:
     err = f"<div class='err' role='alert'>{html.escape(message)}</div>" if message else ''
     from urllib.parse import quote
     return (f"<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' "
-            f"content='width=device-width,initial-scale=1'><title>Sign in · Golden Rock Stone AI</title>"
+            f"content='width=device-width,initial-scale=1'><title>Sign in · Golden Rock Stone AI</title>{pwa.HEAD}"
             f"<style>{_STYLE}</style></head><body><main class='box'><div class='brand'>GOLDEN ROCK · "
             f"ENGINEERING WORKSPACE</div><h1>Sign in</h1>{err}{setup}"
             f"<form method='post' action='/login?next={html.escape(quote(safe_next(nxt), safe='/'))}'>"
@@ -488,7 +491,7 @@ def revoke_api_key(user: Dict[str, Any] = Depends(session_user)):
 
 
 _ACCOUNT_PAGE = """<!doctype html><html lang='en'><head><meta charset='utf-8'>
-<meta name='viewport' content='width=device-width,initial-scale=1'><title>Account · Golden Rock Stone AI</title>
+<meta name='viewport' content='width=device-width,initial-scale=1'><title>Account · Golden Rock Stone AI</title>PWA_HEAD
 <style>STYLE .box{max-width:640px} code{display:block;word-break:break-all;background:#f6f1e6;border:1px solid #d6c8a8;
 padding:12px;border-radius:6px;margin:10px 0;font-size:14px} a{color:#71501c} #msg{min-height:22px;color:#75500d}
 .row{display:flex;gap:10px} .row button{width:auto;padding:10px 16px}</style></head><body><main class='box'>
@@ -516,11 +519,11 @@ load().catch(e=>msg(e.message));
 
 @router.get('/account', response_class=HTMLResponse, include_in_schema=False)
 def account_page(_: Dict[str, Any] = Depends(session_user)):
-    return HTMLResponse(_ACCOUNT_PAGE.replace('STYLE', _STYLE))
+    return HTMLResponse(pwa.add_head(_ACCOUNT_PAGE.replace('STYLE', _STYLE)))
 
 
 _ADMIN_PAGE = """<!doctype html><html lang='en'><head><meta charset='utf-8'>
-<meta name='viewport' content='width=device-width,initial-scale=1'><title>Users · Golden Rock Stone AI</title>
+<meta name='viewport' content='width=device-width,initial-scale=1'><title>Users · Golden Rock Stone AI</title>PWA_HEAD
 <style>STYLE .box{max-width:900px;margin:5vh auto} table{width:100%;border-collapse:collapse;font-size:14px}
 td,th{border-bottom:1px solid #dce1e5;padding:8px;text-align:left} td select,td button{margin:0;width:auto;padding:6px 10px}
 .row{display:grid;grid-template-columns:repeat(4,1fr);gap:10px} .row button{margin-top:36px} a{color:#71501c}
@@ -555,7 +558,7 @@ load().catch(e=>msg(e.message));
 
 @router.get('/admin/users', response_class=HTMLResponse, include_in_schema=False)
 def admin_users_page(_: Dict[str, Any] = Depends(require_admin_session)):
-    return HTMLResponse(_ADMIN_PAGE.replace('STYLE', _STYLE))
+    return HTMLResponse(pwa.add_head(_ADMIN_PAGE.replace('STYLE', _STYLE)))
 
 
 def user_bar(user: Dict[str, Any]) -> str:
