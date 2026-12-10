@@ -172,6 +172,7 @@ def annotate_numbering(doc,package):
         if t.dxf.text in mark:
             p=t.dxf.insert;h=t.dxf.height
             m.add_text(mark[t.dxf.text],height=h*.9,dxfattribs={'layer':'GR-PANEL-MARK','insert':(p.x,p.y-h*1.6)})
+    if package.get('sheet_info',{}).get('style')=='DQ' and package.get('parts_schedule'):return  # DQ: SN from parts_schedule
     rows=package['stone_types'];per=22
     from drafting_standards import fmt_length
     cols=[('MARK',0),('MATERIAL',28),('T mm',58),('W x H cm',78),('EDGE WORK',125),('QTY',255),('AREA m2',275),('STATUS',305)]
@@ -810,7 +811,7 @@ def annotate_package(doc, package):
     _fixing_schedule_sheet(doc,package)
     _callouts_on_elevations(doc,package)
     # Referenced face panel list shares the exact panel IDs and dimensions drawn by the engine.
-    for start in range(0,len(package['panels']),25):
+    for start in ([] if package.get('parts_schedule') else range(0,len(package['panels']),25)):  # DQ: marks on PL + SN instead
         lay=doc.layouts.new(f'CL-{start//25+1:03d}');lay.page_setup(size=(420,297),margins=(10,10,10,10))
         _a3_title_block(lay,package,'FACE PANEL SCHEDULE','-')
         lay.add_text('FACE PANEL SCHEDULE - DRAFT / NOT FOR CUTTING',height=5,dxfattribs={'insert':(10,270),'layer':'GR-SECTION-RFI'})

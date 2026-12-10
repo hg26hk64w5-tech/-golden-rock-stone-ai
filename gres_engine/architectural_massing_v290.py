@@ -101,7 +101,7 @@ def _panelize(f,max_w,max_h,kerf_mm=0.0,edge_trim_mm=0.0):
             pid+=1; panels.append({'id':f"{f['id']}-P{pid:03d}",'bbox_mm':stone,'net_area_mm2':area-cut,'authority':'VERIFIED_PROJECT_GEOMETRY'})
     return {'x_datums_mm':xs,'y_datums_mm':ys,'panels':panels}
 
-def build_architectural_release(project:Dict[str,Any],system='U_CHANNEL'):
+def build_architectural_release(project:Dict[str,Any],system='U_CHANNEL',require_abcd=True):
     pkg=build_visual_release(project,system); facades=_normalize_facades(project); blockers=list(pkg.get('blockers',[])); models=[]
     max_h=float(project.get('panel_max_height_mm',700)); max_w=float(project.get('available_slab_width_mm',1600))
     kerf_mm=float(project.get('kerf_mm',0.0)); edge_trim_mm=float(project.get('edge_trim_mm',0.0))
@@ -112,10 +112,10 @@ def build_architectural_release(project:Dict[str,Any],system='U_CHANNEL'):
     for f in facades:
         blockers += _validate_facade(f); model=_panelize(f,max_w,max_h,kerf_mm,edge_trim_mm); models.append({'facade':f,'panelization':model})
     required={'A','B','C','D'}; ids={str(x['facade'].get('id')) for x in models}
-    if ids!=required: blockers.append('FOUR_VERIFIED_FACADES_A_B_C_D_REQUIRED')
+    if require_abcd and ids!=required: blockers.append('FOUR_VERIFIED_FACADES_A_B_C_D_REQUIRED')
     pkg['schema']='GR-SHOPDRAWING/9.1'; pkg['engine']='2.91-GUARDED-MODELSPACE'; pkg['facade_models']=models; pkg['blockers']=sorted(set(blockers))
     pkg['joint_allowances']={'kerf_mm':kerf_mm,'edge_trim_mm':edge_trim_mm}
-    pkg['architectural_qa']={'four_facades':ids==required,'all_facades_verified':all(m['facade'].get('verified') for m in models),'architecture_edges_drive_panel_datums':True,'openings_drive_panel_datums':True,'massing_not_copied_from_l117':True,'no_pdf_scaling':True,'manufacturing_excluded':True,'exact_l117_redraw_claim':False}
+    pkg['architectural_qa']={'four_facades':ids==required or not require_abcd,'all_facades_verified':all(m['facade'].get('verified') for m in models),'architecture_edges_drive_panel_datums':True,'openings_drive_panel_datums':True,'massing_not_copied_from_l117':True,'no_pdf_scaling':True,'manufacturing_excluded':True,'exact_l117_redraw_claim':False}
     qa_ok=all(v for k,v in pkg['architectural_qa'].items() if k!='exact_l117_redraw_claim')
     pkg['status']='VISUAL_REVIEW_REQUIRED' if not pkg['blockers'] and qa_ok else 'RFI_REQUIRED'
     return pkg
@@ -246,8 +246,8 @@ def export_architectural_dxf(pkg,path):
     for s in pkg['sheet_contract']:
         lay=doc.layouts.new(s['sheet_no']); lay.page_setup(size=A1,margins=(0,0,0,0)); _base(lay,pkg,s)
         if s['sheet_no']=='SD-01': _setting_plan(lay,pkg)
-        elif s['sheet_no']=='SD-02': _legend(lay,pkg); _elevation_arch(lay,pkg,models['A'],(28,310,630,235),'FRONT ELEVATION - A'); _elevation_arch(lay,pkg,models['B'],(28,42,630,235),'REAR ELEVATION - B')
-        elif s['sheet_no']=='SD-03': _legend(lay,pkg); _elevation_arch(lay,pkg,models['C'],(28,310,630,235),'LEFT ELEVATION - C'); _elevation_arch(lay,pkg,models['D'],(28,42,630,235),'RIGHT ELEVATION - D')
+        elif s['sheet_no']=='SD-02': _legend(lay,pkg); [_elevation_arch(lay,pkg,models[k],b,t) for k,b,t in (('A',(28,310,630,235),'FRONT ELEVATION - A'),('B',(28,42,630,235),'REAR ELEVATION - B')) if k in models]
+        elif s['sheet_no']=='SD-03': _legend(lay,pkg); [_elevation_arch(lay,pkg,models[k],b,t) for k,b,t in (('C',(28,310,630,235),'LEFT ELEVATION - C'),('D',(28,42,630,235),'RIGHT ELEVATION - D')) if k in models]
         elif s['sheet_no']=='SD-04': _details(lay,pkg)
         elif s['sheet_no']=='SD-05': _notes(lay,pkg)
     doc.saveas(path); return path

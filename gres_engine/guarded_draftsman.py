@@ -21,12 +21,13 @@ def _sheet_numbers(raw,pkg,detail_package,coordination):
     group=str(raw.get('sheet_group',1))
     pending=sum(1 for r in coordination['records'] if r['status']=='OPEN')
     if raw.get('drawing_style')=='DQ':  # the DQ package order (drawing_styles/DQ.json)
-        order=['HL-01','HL-02']+[f'PL-{i:02d}' for i in range(1,len(raw['walls'])+1)]
+        from house_style_dq import hl_pairs
+        order=[name for name,_,_ in hl_pairs([w['elevation'] for w in raw['walls']],{w['elevation']:w.get('name') for w in raw['walls']})]+[f'PL-{i:02d}' for i in range(1,len(raw['walls'])+1)]
         order+=[f'FL-{i:02d}' for i,w in enumerate(sorted(raw['walls'],key=lambda w:w['elevation']),1) if w.get('fixing_system','U_CHANNEL')=='U_CHANNEL']
         order+=[f'DT-{i:03d}' for i in range(1,math.ceil(len(detail_package['details'])/PER_SHEET)+1)]
         order+=(['FX-01'] if detail_package.get('fixing_schedule') else [])+['NT-01']
-        order+=[f'CL-{i:03d}' for i in range(1,math.ceil(len(detail_package['panels'])/25)+1)]
-        order+=[f'SN-{i:02d}' for i in range(1,max(1,math.ceil(len(detail_package['stone_types'])/22))+1)]
+        rows=len(detail_package['parts_schedule']['rows'])
+        order+=[f'SN-{i:02d}' for i in range(1,max(1,math.ceil(rows/26))+1)]+['QT-01']
         order+=[f'RFI-{i:02d}' for i in range(1,math.ceil(pending/11)+1)]
         return {name:f'{group}-{n}' for n,name in enumerate(order,1)}
     sd=[s['sheet_no'] for s in pkg['sheet_contract']]
@@ -49,10 +50,18 @@ def generate(raw, approval_lookup, output_dir, language='en'):
     if not rfis:
         for wall in project.walls:
             rfis.extend(validate_wall_authority(wall))
+    dq=raw.get('drawing_style')=='DQ'
+    # DQ parts / fixing layouts do not depend on the substrate (only anchor selection does): the
+    # question stays open, is listed with the package and blocks release; everything else stops here.
+    deferred=[r for r in rfis if dq and r.id.endswith('-SUBSTRATE')]
+    rfis=[r for r in rfis if r not in deferred]
     if rfis:
         return {'status':'RFI_REQUIRED','questions':[r.question for r in rfis]}
     walls = sorted(project.walls, key=lambda w: w.elevation)
-    if len(walls)!=4 or {w.elevation for w in walls}!={'A','B','C','D'}:
+    if dq:  # DQ sheet set: any number of walls / parts, each its own elevation id (no A1 SD sheets)
+        if not walls or len({w.elevation for w in walls})!=len(walls) or not all(re.fullmatch(r'[A-Za-z0-9-]{1,12}',w.elevation) for w in walls):
+            raise ValueError('Each wall / part needs its own short elevation id (letters, digits, -)')
+    elif len(walls)!=4 or {w.elevation for w in walls}!={'A','B','C','D'}:
         raise ValueError('Four explicit distinct elevations A/B/C/D required; never copy a missing elevation')
     systems={w.fixing_system for w in walls}
     materials={(w.material_code,w.stone_thickness_mm.value) for w in walls}
@@ -74,7 +83,8 @@ def generate(raw, approval_lookup, output_dir, language='en'):
         if any(isinstance(v,bool) or not isinstance(v,(int,float)) or not math.isfinite(v) for v in values):
             return False
         return abs(values[0]-1000*values[1])<=.01
-    if not isinstance(levels,list) or not levels or not all(valid_level(l) for l in levels):
+    no_levels=dq and levels==[]   # DQ parts may be drawn without levels: no level is invented, a blocker is raised
+    if not no_levels and (not isinstance(levels,list) or not levels or not all(valid_level(l) for l in levels)):
         raise ValueError('Source-bound consistent level values in m and mm required')
     # User communication may be Arabic; CAD labels remain English/ASCII.
     labels=[project.name,project.drawing_prefix]+[l.get('name','') for l in levels]
@@ -96,11 +106,21 @@ def generate(raw, approval_lookup, output_dir, language='en'):
         levels=levels,facades=facades,openings=facades[0]['openings'],interfaces=[],
         available_slab_width_mm=w.preferred_panel_width_mm,panel_max_height_mm=w.max_panel_height_mm,
         kerf_mm=w.kerf_mm,edge_trim_mm=w.edge_trim_mm)
-    pkg=build_architectural_release(legacy,w.fixing_system)
+    pkg=build_architectural_release(legacy,w.fixing_system,require_abcd=not dq)
+    if no_levels:  # held as the LEVELS_NOT_PROVIDED release blocker below, nothing is drawn at a level
+        pkg['blockers']=[b for b in pkg['blockers'] if b!='MISSING_VERIFIED_LEVEL_DATUMS']
     if pkg['blockers']:
         return {'status':'RFI_REQUIRED','questions':pkg['blockers']}
+    # walls with explicit verified panels (irregular parts from an approved source) keep exactly those
+    import explicit_parts
+    explicit=explicit_parts.apply(pkg,raw['walls'])
+    if explicit['errors']:
+        return {'status':'RFI_REQUIRED','questions':explicit['errors']}
     from panel_quality import audit_panels
-    geometry_qa=audit_panels(pkg,walls)
+    auto_models=[m for m in pkg['facade_models'] if not m['panelization'].get('explicit')]
+    auto_walls=[x for x in walls if x.elevation in {m['facade']['id'] for m in auto_models}]
+    geometry_qa=audit_panels(dict(pkg,facade_models=auto_models),auto_walls) if auto_walls else dict(passed=True,errors=[])
+    geometry_qa['explicit_walls']=explicit['explicit_walls'];geometry_qa['explicit_warnings']=explicit['warnings']
     if not geometry_qa['passed']:
         return dict(status='QA_FAILED',release_ready=False,geometry_qa=geometry_qa)
     # Each view states its own standard scale; schematic detail diagrams are NTS.
@@ -119,12 +139,31 @@ def generate(raw, approval_lookup, output_dir, language='en'):
     from project_details import compile_package, annotate_package, annotate_numbering
     detail_package=compile_package(raw, pkg)
     add_section_rfis(coordination, detail_package)
+    if dq:  # stones (each with its own returns), marks and quantities per wall / part
+        from parts_schedule import schedule as stone_schedule, quantities as part_quantities, _area_mm2
+        from fixing_layout import layout as fixing_rule
+        rw={x['elevation']:x for x in raw['walls']}
+        parts=[dict(part=rw[m['facade']['id']].get('name') or m['facade']['id'],sheet=rw[m['facade']['id']].get('source_sheet'),
+                    panels=m['panelization']['panels'],stated_area_m2=rw[m['facade']['id']].get('stated_area_m2'),
+                    drawn_area_m2=round(sum(_area_mm2(p) for p in m['panelization']['panels'])/1e6,3),
+                    status='EXPLICIT' if m['panelization'].get('explicit') else 'ENGINE') for m in sorted(pkg['facade_models'],key=lambda m:m['facade']['id'])]
+        for pt in parts:
+            if pt['stated_area_m2']:
+                pt['difference_pct']=round((pt['drawn_area_m2']-pt['stated_area_m2'])/pt['stated_area_m2']*100,2)
+        systems_by={x['elevation']:x.get('fixing_system') for x in raw['walls']}
+        fix={}
+        for m,pt in zip(sorted(pkg['facade_models'],key=lambda m:m['facade']['id']),parts):
+            if systems_by.get(m['facade']['id'],'U_CHANNEL')=='U_CHANNEL':
+                f=fixing_rule(m['panelization']['panels']);fix[pt['part']]=dict(channel_length_m=f['channel_length_m'],clips=f['clips'])
+        detail_package['parts_schedule']=stone_schedule(parts,w.stone_thickness_mm.value,max_panel_height_mm=w.max_panel_height_mm)
+        detail_package['quantities']=part_quantities(parts,fix,detail_package['parts_schedule'])
     detail_package['view_transforms']=pkg.get('view_transforms',{})
     # Title-block data per project (the company on the drawing is the project's, e.g. DOUBLE Q
     # for D139); anything not given prints as '-'. Sheets are numbered by group: 1-1, 1-2 ...
     sheet_info=dict(owner=raw.get('owner'),project=project.name,drawing_ref=project.drawing_prefix,
                     revision=project.revision,client=raw.get('client'),location=raw.get('location'),
                     project_no=raw.get('project_no'),style=raw.get('drawing_style'),owner_details=raw.get('owner_details'),**issue)
+    issue_blockers=(['LEVELS_NOT_PROVIDED'] if dq and no_levels else [])+(['SUBSTRATE_NOT_CONFIRMED'] if deferred else [])
     sheet_info['sheet_numbers']=_sheet_numbers(raw,pkg,detail_package,coordination)
     detail_package['sheet_info']=pkg['sheet_info']=sheet_info
     detail_package['sheet_numbers']=sheet_info['sheet_numbers']
@@ -176,6 +215,7 @@ def generate(raw, approval_lookup, output_dir, language='en'):
     return dict(status='QA_FAILED' if audit.errors or audit.fixes else 'CAD_GENERATED',
         message=describe('CAD_GENERATED',language),interface_language=language,cad_language='en',
         engine_version='2.93',geometry_qa=geometry_qa,coordination=coordination,
+        deferred_rfis=[dict(id=r.id,question=r.question,affected=r.affected_objects) for r in deferred],
         detail_package=detail_package,method_audit=method_audit,drafting_audit=drafting_audit,engineer_review=engineer_review,
         dxf=str(target),audit_errors=len(audit.errors),audit_fixes=len(audit.fixes),
         layouts={l.name:len(l) for l in doc.layouts},
@@ -183,5 +223,6 @@ def generate(raw, approval_lookup, output_dir, language='en'):
         'VISUAL_QA_PENDING','AUTOCAD_ACCEPTANCE_PENDING'] +
         (['INTERFACE_DATA_MISSING'] if coordination['open_count'] else []) +
         (['SECTION_DETAILS_PENDING'] if coordination['section_rfi_count'] else []) +
-        (['ENGINEER_REVIEW_BLOCK'] if engineer_review['blocked'] else []),
+        (['ENGINEER_REVIEW_BLOCK'] if engineer_review['blocked'] else [])+issue_blockers+
+        (['EXPLICIT_PANELS_OVER_SIZE_LIMIT'] if geometry_qa.get('explicit_warnings') else []),
         approval_id=raw['approval_id'])

@@ -129,6 +129,15 @@
     "FL": [
       "Wall Finish",
       "FIXING LAYOUT"
+    ],
+    "HL": [
+      "Wall Finish",
+      "Highlighted",
+      "Elevations"
+    ],
+    "QT": [
+      "Wall Finish",
+      "Quantities"
     ]
   },
   "order": [

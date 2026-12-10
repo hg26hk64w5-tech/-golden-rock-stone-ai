@@ -1,5 +1,23 @@
 # Golden Rock Stone AI v1.6
 
+## Irregular parts in the engine (v2.7)
+
+A wall can now carry its panels explicitly (`wall['panels'] = {value, verified, source}`):
+irregular parts, return and TOP strips, L-shaped stones. `gres_engine/explicit_parts.py`
+checks them (verified and sourced, inside the part, unique ids, true-shape overlaps; a corner
+square up to 60 mm where two returns cross, or a rounding sliver under 1 mm, is a warning,
+anything else stops the package) and the engine draws, numbers and schedules exactly those
+panels. In the DQ style a package may have any number of walls / parts (HL two per sheet,
+PL / FL per part, SN and QT from the stone schedule; CL dropped). Missing levels and an
+unconfirmed substrate no longer stop a DQ drawing: no level is drawn, and both stay open as
+release blockers (`LEVELS_NOT_PROVIDED`, `SUBSTRATE_NOT_CONFIRMED`, `deferred_rfis`). The
+default style still requires the four facades A-D.
+
+`gres_engine/parts_payload.py` turns the parts read off DQ-26-801 into engine input
+(`projects/D139_payload_DRAFT.json`): PART 1, 2, 3, 5, 6; PART 4 left out (area RFI).
+D139 engine package: 20 sheets, 559 stones, 240.69 of 241.5 m2 stated (-0.33 %),
+511.78 m U-channel, 1 195 clips (PART 5: 153 = the reference).
+
 ## RFI register from the review (v2.6)
 
 `gres_engine/rfi_register.py` builds the questions for the reference drawing's author from the

@@ -110,7 +110,8 @@ def quantities(parts: List[dict], fixing: Dict[str, dict], sched: dict) -> List[
         out.append(dict(part=part['part'], sheet=part.get('sheet'), stated_m2=part.get('stated_area_m2'), drawn_m2=part.get('drawn_area_m2'),
                         difference_pct=part.get('difference_pct'), stones=per_part[part['part']], channel_m=f.get('channel_length_m'),
                         clips=f.get('clips'), status=part.get('status')))
-    total = dict(part='TOTAL', sheet='', stated_m2=round(sum(r['stated_m2'] or 0 for r in out), 2),
+    stated = [r['stated_m2'] for r in out if r['stated_m2'] is not None]
+    total = dict(part='TOTAL', sheet='', stated_m2=round(sum(stated), 2) if stated else None,
                  drawn_m2=round(sum(r['drawn_m2'] or 0 for r in out), 3), difference_pct=None,
                  stones=sum(r['stones'] for r in out), channel_m=round(sum(r['channel_m'] or 0 for r in out), 2),
                  clips=sum(r['clips'] or 0 for r in out), status='-')

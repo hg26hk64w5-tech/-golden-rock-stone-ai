@@ -215,6 +215,17 @@ def _legend(lay, pkg, x, top):
     return x + w
 
 
+def hl_pairs(elevation_ids, names=None):
+    """HL sheets: the style's A/B + D/C pairs when the project has the four facades, otherwise the
+    walls / parts two per sheet in id order (each titled by its own id)."""
+    st = load_style()
+    ids = sorted(elevation_ids)
+    if set(ids) == {'A', 'B', 'C', 'D'}:
+        return [tuple(p) for p in st['elevation_pairs']]
+    names = names or {}
+    return [(f'HL-{i // 2 + 1:02d}', ids[i:i + 2], [names.get(e) or f'ELEVATION {e}' for e in ids[i:i + 2]]) for i in range(0, len(ids), 2)]
+
+
 def highlighted_sheet(doc, pkg, name, elevations, titles, info):
     from drafting_standards import choose_scale, format_level, scale_label
     st = load_style()
@@ -243,13 +254,24 @@ def highlighted_sheet(doc, pkg, name, elevations, titles, info):
         outline = [P(*p) for p in poly]
         code = pkg.get('material', {}).get('name')
         color = st['highlight_colors'][codes.index(code) % len(st['highlight_colors'])] if code in codes else st['highlight_colors'][0]
-        hatch = lay.add_hatch(color=color, dxfattribs={'layer': 'GR-MATERIAL'})
-        hatch.paths.add_polyline_path(outline, is_closed=True)
+        explicit = model['panelization'].get('explicit')
+        if explicit:   # irregular part: the stone is exactly its verified panels (no rectangle outline)
+            for p in model['panelization']['panels']:
+                a = p['bbox_mm']
+                pts = [P(*q) for q in p['poly_mm']] if p.get('poly_mm') else [P(a[0], a[1]), P(a[2], a[1]), P(a[2], a[3]), P(a[0], a[3])]
+                h_ = lay.add_hatch(color=color, dxfattribs={'layer': 'GR-MATERIAL'})
+                h_.paths.add_polyline_path(pts, is_closed=True)
+                lay.add_lwpolyline(pts, close=True, dxfattribs={'layer': 'GR-STONE'})
+        else:
+            hatch = lay.add_hatch(color=color, dxfattribs={'layer': 'GR-MATERIAL'})
+            hatch.paths.add_polyline_path(outline, is_closed=True)
         for o in f.get('openings', []):
             r = [P(o['x'], o['y']), P(o['x'] + o['width'], o['y']), P(o['x'] + o['width'], o['y'] + o['height']), P(o['x'], o['y'] + o['height'])]
-            hatch.paths.add_polyline_path(r, is_closed=True)   # nested path = opening left white
+            if not explicit:
+                hatch.paths.add_polyline_path(r, is_closed=True)   # nested path = opening left white
             lay.add_lwpolyline(r, close=True, dxfattribs={'layer': 'GR-OPENING'})
-        lay.add_lwpolyline(outline, close=True, dxfattribs={'layer': 'GR-STONE'})
+        if not explicit:
+            lay.add_lwpolyline(outline, close=True, dxfattribs={'layer': 'GR-STONE'})
         for lv in pkg.get('levels', []):
             yy = lv.get('y_mm')
             if yy is not None and y0 <= yy <= y1:
@@ -357,7 +379,7 @@ def _declutter(lay, geometry_box, layer='GR-DIMS', tries=4):
         placed.append(box)
 
 
-def parts_sheet(doc, pkg, model, part_no, marks: Dict[str, str]):
+def parts_sheet(doc, pkg, model, part_no, marks: Dict[str, str], part_name: str = None):
     from architectural_massing_v290 import _chain, _datums
     from drafting_standards import choose_scale, fmt_length, scale_label
     st = load_style()
@@ -428,22 +450,22 @@ def parts_sheet(doc, pkg, model, part_no, marks: Dict[str, str]):
         return (a[2] - a[0]) * (a[3] - a[1])
     area = sum(_area(p) for p in panels) / 1e6
     _declutter(lay, (P(x0, y0), P(x1, y1)))
-    label = [P_['label'].format(n=part_no), P_['area'].format(area=area)]
+    label = [part_name or P_['label'].format(n=part_no), P_['area'].format(area=area)]
     big = max(f.get('openings', []), key=lambda o: o['width'] * o['height'], default=None)
     if big and big['width'] * sc >= 40 and big['height'] * sc >= 16:
         cx, cy = P(big['x'] + big['width'] / 2, big['y'] + big['height'] / 2)
         _centered(lay, label, cx, cy, big['width'] * sc - 4, (P_['label_h'],), 'GR-TITLE')
     else:
         _centered(lay, label, (box[0] + box[2]) / 2, ay0 + 6, 120, (P_['label_h'],), 'GR-TITLE')
-    _text(lay, f"{f.get('name') or f['id']} - ELEVATION {f['id']} - {scale_label(n)} - DIMENSIONS IN CM", (ax0 + 4, ay1 - 6), 2.5, 'GR-TITLE')
+    _text(lay, f"{part_name or f.get('name') or f['id']} - ELEVATION {f['id']} - {scale_label(n)} - DIMENSIONS IN CM", (ax0 + 4, ay1 - 6), 2.5, 'GR-TITLE')
     return lay
 
 
 # ---------------------------------------------------------------- fixing layout
 
-def fixing_sheet(doc, model, part_no, name=None, compare_with=None):
+def fixing_sheet(doc, model, part_no, name=None, compare_with=None, part_name=None):
     """FIXING LAYOUT of one part (like reference sheets 1-12..1-15): panels, U-channels 40 mm wide,
-    a clip pair at every horizontal joint on each channel, channel positions dimensioned (cm),
+    one clip at every horizontal joint on each channel (mirrored symbols = orientation), channel positions dimensioned (cm),
     channel length and clip count. compare_with: the reference channel centres for this part."""
     from architectural_massing_v290 import _chain
     from drafting_standards import choose_scale, scale_label
@@ -488,12 +510,12 @@ def fixing_sheet(doc, model, part_no, name=None, compare_with=None):
         _chain(lay, edges, sc, ox, P(0, y1)[1], 7)
     _chain(lay, [x0, x1], sc, ox, P(0, y1)[1], 13)
     _declutter(lay, (P(x0, y0), P(x1, y1)))
-    lines = [f'PART {part_no} - FIXING LAYOUT', f'U-CHANNEL {fl["channel_length_m"]:.2f} M  -  {fl["clips"]} CLIPS ({r["fixings_per_point"]} PER POINT)']
+    lines = [f'{part_name or f"PART {part_no}"} - FIXING LAYOUT', f'U-CHANNEL {fl["channel_length_m"]:.2f} M  -  {fl["clips"]} CLIPS ({r["fixings_per_point"]} PER POINT)']
     if compare_with is not None:
         cmp = compare([c['x'] for c in fl['channels']], compare_with)
         lines.append(f'REFERENCE CHANNELS REPRODUCED: {cmp["matched"]}/{cmp["reference"]} ({cmp["recall_pct"]} %) - DIFFERENCES FOR ENGINEER REVIEW')
     _centered(lay, lines, (box[0] + box[2]) / 2, ay0 + 10, 300, (2.5,), 'GR-TITLE')
-    _text(lay, f'{model["facade"].get("name") or part_no} - {scale_label(n)} - CHANNEL POSITIONS IN CM - RULE: drawing_styles/DQ_fixing.json',
+    _text(lay, f'{part_name or model["facade"].get("name") or part_no} - {scale_label(n)} - CHANNEL POSITIONS IN CM - RULE: drawing_styles/DQ_fixing.json',
           (ax0 + 4, ay1 - 6), 2.5, 'GR-TITLE')
     return lay, fl
 
@@ -586,17 +608,25 @@ def notes_sheet(doc, package):
 
 def build_sheets(doc, pkg, package):
     """Before the details are annotated: HL elevations (where callouts go), PL parts, NT notes."""
-    st = load_style()
-    for name, elevs, titles in st['elevation_pairs']:
+    names = {w.get('elevation'): w.get('name') for w in package.get('walls_raw', [])}
+    ids = [m['facade']['id'] for m in pkg['facade_models']]
+    package['hl_generic'] = set(ids) != {'A', 'B', 'C', 'D'}
+    for name, elevs, titles in hl_pairs(ids, names):
         highlighted_sheet(doc, pkg, name, elevs, titles, package['sheet_info'])
-    marks = {r['panel_id']: r.get('mark') for r in package['panels']}
+    sched = package.get('parts_schedule')
+    marks = dict(sched['marks']) if sched else {r['panel_id']: r.get('mark') for r in package['panels']}
     walls = {w.get('elevation'): w for w in package.get('walls_raw', [])}
     for i, model in enumerate(sorted(pkg['facade_models'], key=lambda m: m['facade']['id']), 1):
-        parts_sheet(doc, pkg, model, i, marks)
+        parts_sheet(doc, pkg, model, i, marks, names.get(model['facade']['id']))
+        if names.get(model['facade']['id']):   # the part's own name on PL / FL title strips (PART 5 stays PART 5)
+            package.setdefault('part_titles', {}).update({f'PL-{i:02d}': names[model['facade']['id']], f'FL-{i:02d}': names[model['facade']['id']]})
     for i, model in enumerate(sorted(pkg['facade_models'], key=lambda m: m['facade']['id']), 1):
         if (walls.get(model['facade']['id']) or {}).get('fixing_system', 'U_CHANNEL') == 'U_CHANNEL':
-            fixing_sheet(doc, model, i)       # learned U-channel rule (drawing_styles/DQ_fixing.json)
+            fixing_sheet(doc, model, i, part_name=names.get(model['facade']['id']))       # learned U-channel rule (drawing_styles/DQ_fixing.json)
     notes_sheet(doc, package)
+    if sched:   # stone schedule (stone = face + its returns) and quantities per wall / part
+        schedule_sheets(doc, sched)
+        quantities_sheet(doc, package.get('quantities') or [])
     package['view_transforms'] = pkg.get('view_transforms', {})
 
 
@@ -613,12 +643,12 @@ def finish_sheets(doc, package):
         if name in ('Model', 'Layout1'):
             continue
         prefix = name.split('-')[0]
-        if prefix not in ('HL', 'PL', 'FL', 'NT'):
+        if prefix not in ('HL', 'PL', 'FL', 'NT') and not (prefix in ('SN', 'QT') and package.get('parts_schedule')):
             ents = [e for e in lay if e.dxftype() != 'VIEWPORT']
             lay.page_setup(size=(420, 297), margins=(0, 0, 0, 0))
             for e in ents:
                 e.translate(10, 10, 0)
-        title = titles.get(name, titles.get(prefix, ['Wall Finish']))
+        title = titles['HL'] if prefix == 'HL' and package.get('hl_generic') else titles.get(name, titles.get(prefix, ['Wall Finish']))
         if prefix in ('PL', 'FL'):
-            title = titles[prefix] + [f'PART {int(name.split("-")[1])}']
+            title = titles[prefix] + [(package.get('part_titles') or {}).get(name) or f'PART {int(name.split("-")[1])}']
         frame_and_strip(doc, lay, package['sheet_info'], title, 'AS SHOWN' if prefix in ('HL', 'PL', 'DT') else '-')
