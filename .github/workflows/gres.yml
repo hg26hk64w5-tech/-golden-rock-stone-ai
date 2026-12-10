@@ -4,15 +4,63 @@ on:
   pull_request:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   validation:
+    name: tests (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # README: "Requires Python 3.11/3.12". The Dockerfile (Railway) uses 3.12.
+        python-version: ['3.11', '3.12']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
       - run: sudo apt-get update && sudo apt-get install -y poppler-utils
-      - run: pip install -r requirements-dev.txt
-      - run: python -m unittest discover
-      - run: python -m unittest discover -s gres_engine
+      - run: pip install -r requirements-dev.txt ruff
+      # Errors only (syntax errors, undefined names): real bugs, no style churn.
+      - name: Lint
+        run: ruff check --select E9,F63,F7,F82 --output-format=github .
+      - name: Root suite
+        run: python -m unittest discover 2>&1 | tee root-tests.txt
+        shell: bash -o pipefail {0}
+      - name: GRES engine suite
+        run: python -m unittest discover -s gres_engine 2>&1 | tee engine-tests.txt
+        shell: bash -o pipefail {0}
+      - name: Test summary
+        if: always()
+        run: |
+          {
+            echo "### Tests on Python ${{ matrix.python-version }}"
+            echo "| Suite | Result |"
+            echo "|---|---|"
+            for f in root engine; do
+              [ -f $f-tests.txt ] || continue
+              echo "| $f | $(grep -E '^Ran [0-9]+ tests' $f-tests.txt) · $(tail -n 1 $f-tests.txt) |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  docker:
+    # Railway deploys this Dockerfile on push: catch a broken image or a failed start here.
+    name: Docker build + /health
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t golden-rock-stone-ai:ci .
+      - name: Start container and check /health
+        run: |
+          docker run -d --name app -p 8000:8000 -e PORT=8000 golden-rock-stone-ai:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/health; then echo; exit 0; fi
+            sleep 2
+          done
+          docker logs app
+          exit 1

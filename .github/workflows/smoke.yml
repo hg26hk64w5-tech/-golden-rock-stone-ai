@@ -1,0 +1,72 @@
+name: Production smoke check
+# After each push to main: wait until Railway serves that commit, then check the live app.
+# Daily: the same checks without waiting for a commit (catches a dead or misconfigured service).
+# A failed run is a red workflow: GitHub notifies by email/app per your notification settings.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '41 3 * * *'   # daily 03:41 UTC
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: smoke-production
+  cancel-in-progress: true
+
+env:
+  BASE_URL: https://golden-rock-stone-ai-production.up.railway.app
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Wait for the deployment
+        env:
+          # Only a push waits for its own commit; schedule/manual runs accept whatever is live.
+          EXPECTED: ${{ github.event_name == 'push' && github.sha || '' }}
+        run: |
+          # The service sleeps when idle and Railway builds take a few minutes: retry up to ~20 min.
+          for i in $(seq 1 80); do
+            body=$(curl -fsS --max-time 30 "$BASE_URL/health" || true)
+            commit=$(printf '%s' "$body" | jq -r '.commit // empty' 2>/dev/null || true)
+            status=$(printf '%s' "$body" | jq -r '.status // empty' 2>/dev/null || true)
+            if [ "$status" = "ok" ] && { [ -z "$EXPECTED" ] || [ "$commit" = "$EXPECTED" ]; }; then
+              echo "Live: commit=${commit:-unknown}"; echo "LIVE_COMMIT=${commit:-unknown}" >> "$GITHUB_ENV"; exit 0
+            fi
+            echo "Waiting ($i): status=${status:-none} commit=${commit:-none} expected=${EXPECTED:-any}"
+            sleep 15
+          done
+          echo "::error::Production did not serve ${EXPECTED:-a healthy /health} within 20 minutes. Check the Railway deployment."
+          exit 1
+
+      - name: Check the live app
+        run: |
+          fail=0
+          check() {  # name, expected status, curl args...
+            name=$1; want=$2; shift 2
+            got=$(curl -s -o /tmp/body -w '%{http_code} %{time_total}' --max-time 30 "$@" || true)
+            code=${got% *}; secs=${got#* }
+            if [ "$code" = "$want" ]; then mark=pass; else mark=FAIL; fail=1; echo "::error::$name: expected $want, got $code"; fi
+            echo "| $name | $want | $code | ${secs}s | $mark |" >> /tmp/rows
+          }
+          check "/health"                          200 "$BASE_URL/health"
+          check "/login page"                      200 "$BASE_URL/login"
+          grep -q '<form' /tmp/body || { echo "::error::/login has no form"; fail=1; }
+          check "/ without login -> login"         303 -H 'accept: text/html' "$BASE_URL/"
+          check "API without login"                401 "$BASE_URL/api/cladding/rules"
+          check "GRES API without login"           401 "$BASE_URL/api/gres/picks"
+          check "AutoCAD API with invalid key"     401 -H 'authorization: Bearer grk_invalid_smoke_check' "$BASE_URL/api/gres/picks"
+          # Warm response time (the service is awake by now).
+          t=$(curl -s -o /dev/null -w '%{time_total}' --max-time 30 "$BASE_URL/health" || echo 99)
+          awk "BEGIN{exit !($t > 3)}" && { echo "::error::/health took ${t}s when warm (limit 3s)"; fail=1; }
+          {
+            echo "### Production smoke check (${{ github.event_name }})"
+            echo "Live commit: \`${LIVE_COMMIT}\` · warm /health: ${t}s"
+            echo
+            echo "| Check | Expected | Got | Time | Result |"
+            echo "|---|---|---|---|---|"
+            cat /tmp/rows
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit $fail

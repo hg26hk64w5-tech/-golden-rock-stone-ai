@@ -1,6 +1,7 @@
 """Acceptance tests for login and roles -- one test per item in AUTH_SPEC.md.
 Written before auth.py existed on this branch; each was seen failing first."""
 import json
+import os
 import time
 import unittest
 
@@ -45,6 +46,19 @@ class T02_PublicPaths(AuthTestCase):
         r = self.client.get('/login')
         self.assertEqual(r.status_code, 200)
         self.assertIn('<form', r.text)
+
+    def test_health_reports_deployed_commit(self):
+        # The post-deploy smoke check waits until /health shows the commit it expects.
+        from unittest import mock
+        with mock.patch.dict('os.environ', {'RAILWAY_GIT_COMMIT_SHA': 'abc1234def5678'}):
+            body = self.client.get('/health').json()
+        self.assertEqual(body['status'], 'ok')
+        self.assertEqual(body['commit'], 'abc1234def5678')
+        with mock.patch.dict('os.environ', {'RAILWAY_GIT_COMMIT_SHA': ''}):
+            self.assertIsNone(self.client.get('/health').json()['commit'])
+        with mock.patch.dict('os.environ'):
+            os.environ.pop('RAILWAY_GIT_COMMIT_SHA', None)
+            self.assertIsNone(self.client.get('/health').json()['commit'])
 
 
 class T03_Login(AuthTestCase):
