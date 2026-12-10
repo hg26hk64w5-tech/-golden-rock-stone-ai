@@ -1,4 +1,4 @@
-# Golden Rock Stone AI v1.6
+# Golden Rock Stone AI v1.7
 
 ## Automatic work-area detection
 
@@ -102,3 +102,26 @@ are now kept per user. Design and acceptance tests: `AUTH_SPEC.md`, `test_auth.p
 on startup only while there are no users. Mount a Railway Volume at `/app/data` so users and
 approvals survive redeploys. `GRES_APPROVAL_KEY` is no longer used. AutoCAD add-in v1.11 and
 older cannot reach a 1.7.0 server (no key support) — install v1.12 first.
+
+## Since 1.7.0 (on main, app version still 1.7.0)
+
+- **Shop-drawing details (GRES DT sheets):** opening sections (jambs, head, sill/threshold) drawn
+  to the client reference style, typical external wall corner (45 mitre / 5 mm bird's mouth) and
+  typical wall base / first course. Every dimension comes from verified data; anything missing
+  or conflicting is an RFI and no geometry is drawn. Sheets fit the AutoCAD A3 printable area.
+- **Stone numbering (SN sheets):** one stone mark per material, thickness, size and edge work,
+  drawn under each panel ID, with a schedule marked NOT FOR ORDERING until survey and approval.
+- **Slab cutting plan (S04):** slabs to order and yield. Parked, tested.
+- **Geometry picked in AutoCAD:** `GRPICKWALL` / `GRPICKOPENING` keep a per-user draft of wall
+  elevations and openings, each value with its drawing source. `/picks` page and
+  `POST /api/gres/picks/submission` build a submission from the picks plus one confirmed system
+  template; opening terminations stay open items.
+- **Phone app (PWA):** installable from the sign-in page. Manifest, service worker and icons are
+  public files with no project data; the service worker caches nothing.
+- **`/health`** also reports the deployed commit (`RAILWAY_GIT_COMMIT_SHA`).
+- **Development:** CI tests Python 3.11 and 3.12, lints, builds the Docker image and checks
+  `/health`. `.github/workflows/smoke.yml` checks production after each deploy and daily.
+  Claude Code setup in `CLAUDE.md` and `.claude/`.
+
+Railway variables: `GR_ADMIN_EMAIL` / `GR_ADMIN_PASSWORD` are only needed to create the first
+admin while there are no users; once users exist in the `/app/data` volume they can be removed.

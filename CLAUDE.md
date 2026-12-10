@@ -76,8 +76,9 @@ import their modules top-level (`from guarded_draftsman import ...`): run them w
   `golden-rock-stone-ai-production.up.railway.app`. Health check `/health` (also reports the
   deployed commit from `RAILWAY_GIT_COMMIT_SHA`). The service sleeps when idle.
 - Volume `golden-rock-data` mounted at `/app/data` (users, approvals) — never delete it.
-- Required variables: `GR_SECRET_KEY`, `GR_ADMIN_EMAIL`, `GR_ADMIN_PASSWORD` (12+ chars),
-  optional `GR_ADMIN_NAME`. Never write their values into the repo.
+- Variables: `GR_SECRET_KEY` (required). `GR_ADMIN_EMAIL`, `GR_ADMIN_PASSWORD` (12+ chars),
+  optional `GR_ADMIN_NAME`: only used to create the first admin while there are no users
+  (`auth.bootstrap_admin`), so their absence is fine once users exist. Never write values into the repo.
 - Ask the user before redeploying, restarting, rolling back or changing variables.
 
 ## Rules that must hold
