@@ -38,3 +38,22 @@ Like the plain outline + holes that EasySTONE and Alphacam import. No CAM, no to
 - Edge work (chamfers, rebates, grooves) is not in the wall plan and is not drawn.
 - Not verified: import into EasySTONE or Alphacam themselves (no licence here). Checked with
   ezdxf: read back, layer names, coordinates, `audit()` with no errors.
+
+## 3. Installation sequence and QR stone labels (`install_labels.py`)
+Like EasySTONE's XLabel piece labels (part tracking) and the numbered installation drawings
+that detailing firms such as BluEnt deliver. Own implementation; QR text is plain, no web address.
+- Body: `{"plan", "sequence"?, "label"?}`.
+- `POST /api/fabrication/install-sequence` JSON, `.svg` front elevation with the numbers,
+  `POST /api/fabrication/labels.pdf` one label page per stone (page size = label size).
+- `sequence` has no default: `order` (`courses` row by row bottom up, or `columns` each bottom
+  up), `start_corner` (`bottom-left` | `bottom-right`), `alternate` (snake) and an optional
+  `source`. Without it the stones stay unnumbered, labels print `RFI - no sequence` and the
+  JSON returns RFI `sequence.rule`.
+- `label`: `width_mm` (50-210, default 100), `height_mm` (30-297, default 60), optional
+  `project` (40 chars). The defaults are a common thermal label size; set the printer's size.
+- QR text: `GRS1;W=<wall>;P=<panel>;M=<mark>;S=<sequence or ->;D=<w>x<h>x<t>`, error
+  correction M (survives some dirt), 4-module quiet zone.
+- The label font prints Latin text only; a wall name in Arabic is refused with 422 (no
+  guessing or transliteration). Use a Latin wall name for printing.
+- Checked: page count and size, printed text (pdftotext), QR text; the sample labels were read
+  back with a QR decoder (OpenCV, outside the repo). Not printed on a real label printer.
