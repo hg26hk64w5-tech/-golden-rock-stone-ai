@@ -87,3 +87,23 @@ Like the true-shape nesting in HS工具箱 (T5 typesetting) and Alphacam: place 
   steps try more orientations and take longer).
 - These outlines need a CNC or waterjet; a bridge saw cannot follow them. Slab defects and vein
   matching are not modelled here.
+
+## 6. Stones on a photo of the real slab, and a facade preview from it (`slab_photo.py`)
+Like the slab-photo layout described for DDL, EasySTONE (DDXPhoto) and HS工具箱 (彩排): see the
+stones on the actual slab, keep them off its defects, and see the wall with that slab's veining.
+- Multipart `POST /api/fabrication/slab-photo` (JSON), `/slab-photo/layout.png` (photo with the
+  stones and defects drawn), `/slab-photo/facade.png` (wall, each stone filled with its own piece
+  of the photo). Fields: `photo` (JPEG/PNG) and `request` (JSON text).
+- `request`: `slab` (size, kerf, edge trim), `defects` (outlines marked by hand, `unit` `mm` =
+  slab coordinates from the bottom-left, or `px` = photo pixels from the top-left as an image
+  viewer shows), and either `plan` (wall plan, needed for the facade) or `parts` (loose outlines).
+  `no_grain` lets plan stones turn; parts carry their own flag. `rotation_step_deg` as in 5.
+- Scale: the photo must be cropped to the slab edges and taken straight on. Its shape must match
+  the slab within 3 %; otherwise it is refused, not stretched. Lens distortion and colour are not
+  corrected.
+- Placement: one slab, largest stone first, bottom-left fill, kerf kept from parts and from
+  defects, edge trim kept. Stones that do not fit are listed with the reason.
+- Limits: 25 MB and 40 MP per photo (checked before decoding), phone EXIF rotation applied,
+  nothing is stored on the server.
+- Not in this first slice: clicking defects on the photo in the browser (they are typed as
+  coordinates), several slabs in one request, matching veins across neighbouring stones.

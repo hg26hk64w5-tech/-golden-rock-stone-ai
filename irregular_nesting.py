@@ -143,6 +143,11 @@ class _Sheet:
                         step /= 2
         return x, y
 
+    def add_obstacle(self, poly: Polygon):
+        """An area no part may use (a marked slab defect); kept a kerf away like a part."""
+        self.placed.append(poly)
+        self._arr = np.array(self.placed, dtype=object)
+
     def add(self, poly: Polygon, info: Dict[str, Any]):
         self.placed.append(poly)
         self._arr = np.array(self.placed, dtype=object)

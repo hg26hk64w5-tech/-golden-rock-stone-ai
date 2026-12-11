@@ -7,15 +7,17 @@ from __future__ import annotations
 
 from typing import Literal, Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from cladding import PlanRequest, plan
 from cnc_dxf import parts_zip
 from fixing_holes import HolePattern, hole_layout, holes_csv, holes_sheet_svg
 from install_labels import LabelOptions, SequenceRule, install_sequence, labels_pdf, sequence_elevation_svg
 from irregular_nesting import IrregularRequest, nest_irregular, nesting_svg
+from slab_photo import MAX_PHOTO_BYTES, PhotoError, SlabPhotoRequest, facade_png, layout_png, load_photo, slab_layout
 from revision_diff import diff_csv, diff_svg, revision_diff
 from stone_set import stones_from_plan
 
@@ -160,3 +162,39 @@ def irregular_nesting(body: IrregularRequest):
 @router.post('/irregular-nesting.svg')
 def irregular_nesting_svg(body: IrregularRequest):
     return Response(nesting_svg(_nest(body)), media_type='image/svg+xml')
+
+
+async def _slab_photo(photo: UploadFile, request: str, picture=None):
+    """Read the photo with a hard size cap, then do the image work off the event loop."""
+    try:
+        req = SlabPhotoRequest.model_validate_json(request)
+    except ValidationError as e:
+        raise HTTPException(status_code=422, detail=e.errors(include_url=False, include_context=False))
+    data = await photo.read(MAX_PHOTO_BYTES + 1)
+
+    def work():
+        img = load_photo(data)
+        result = slab_layout(req, img.size)
+        return result if picture is None else picture(img, result)
+    try:
+        return await run_in_threadpool(work)
+    except PhotoError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+
+
+@router.post('/slab-photo')
+async def slab_photo(photo: UploadFile = File(...), request: str = Form(...)):
+    """Stones placed on a photo of the real slab, clear of hand-marked defects.
+    `photo`: JPEG/PNG cropped to the slab edges; `request`: SlabPhotoRequest as JSON text."""
+    return await _slab_photo(photo, request)
+
+
+@router.post('/slab-photo/layout.png')
+async def slab_photo_layout_png(photo: UploadFile = File(...), request: str = Form(...)):
+    return Response(await _slab_photo(photo, request, layout_png), media_type='image/png')
+
+
+@router.post('/slab-photo/facade.png')
+async def slab_photo_facade_png(photo: UploadFile = File(...), request: str = Form(...)):
+    """The wall with each stone filled by its own piece of the slab photo (needs plan)."""
+    return Response(await _slab_photo(photo, request, facade_png), media_type='image/png')
