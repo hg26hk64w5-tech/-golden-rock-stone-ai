@@ -53,3 +53,58 @@ class UploadRegressionTests(unittest.TestCase):
         r=self.client.post('/api/project/upload-batch',files={'files':('project.zip',data)})
         self.assertIn('catalogued only',r.json()['files'][0]['status'])
         self.assertIsNone(r.json()['project_register'])
+
+
+class UploadDoesNotBlockServerTests(unittest.TestCase):
+    """PDF analysis is slow, blocking work (a pdftotext subprocess). It must run off the event
+    loop, so other requests -- /health, other users -- are answered while an upload is analysed."""
+
+    def setUp(self):
+        import testing_support
+        self._auth = testing_support.AuthEnv().__enter__()
+        self.addCleanup(self._auth.__exit__, None, None, None)
+
+    def _health_answers_while_blocked(self, path, files, patch_target):
+        import threading
+        started, release = threading.Event(), threading.Event()
+
+        def slow(*args, **kwargs):
+            started.set()
+            release.wait(10)  # stands in for a long pdftotext run
+            raise main.PdfReadError('test stand-in for a slow PDF')
+
+        with TestClient(main.app) as client, patch.object(main, patch_target, side_effect=slow):
+            email, password = self._auth.engineer
+            self.assertEqual(client.post('/login', data={'email': email, 'password': password},
+                                         follow_redirects=False).status_code, 303)
+            result = {}
+            upload = threading.Thread(target=lambda: result.setdefault('r', client.post(path, files=files)))
+            upload.start()
+            probe = None
+            try:
+                self.assertTrue(started.wait(5), 'upload never reached PDF analysis')
+                health = {}
+                probe = threading.Thread(target=lambda: health.setdefault('r', client.get('/health')))
+                probe.start()
+                probe.join(3)
+                self.assertIn('r', health, '/health did not answer while a PDF was being analysed')
+                self.assertEqual(health['r'].status_code, 200)
+            finally:
+                release.set()
+                upload.join(10)
+                if probe is not None:
+                    probe.join(5)
+            self.assertIn('r', result)
+            return result['r']
+
+    def test_batch_upload_does_not_block_other_requests(self):
+        r = self._health_answers_while_blocked(
+            '/api/project/upload-batch', {'files': ('AR-509.pdf', FIXTURE.read_bytes(), 'application/pdf')},
+            'analyze_pdf')
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()['files'][0]['status'], 'ANALYSIS_FAILED')
+
+    def test_single_analyze_does_not_block_other_requests(self):
+        r = self._health_answers_while_blocked(
+            '/analyze', {'file': ('AR-509.pdf', FIXTURE.read_bytes(), 'application/pdf')}, 'analyze_pdf')
+        self.assertEqual(r.status_code, 400)

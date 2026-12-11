@@ -1,5 +1,6 @@
 from fastapi import FastAPI, UploadFile, File, HTTPException, Request
 from fastapi.responses import HTMLResponse, FileResponse, PlainTextResponse
+from starlette.concurrency import run_in_threadpool
 import tempfile, shutil, os, json, zipfile, io
 import re
 from analyzer import analyze_pdf, merge_project_register, PdfReadError
@@ -190,6 +191,19 @@ def _expand_zip(data: bytes, zip_name: str, analysis_results: list, analysis_err
                 entries.append(_catalog_only_entry(inner_name, ext, len(member_bytes)))
     return entries
 
+def _process_batch(received: list, analysis_results: list, analysis_errors: list) -> list:
+    """Analyse/catalogue already-read upload files. Blocking: call it via run_in_threadpool."""
+    manifest = []
+    for name, data, content_type in received:
+        ext = os.path.splitext(name)[1].lower()
+        if ext == '.pdf':
+            manifest.append(_analyze_one_pdf(data, name, analysis_results, analysis_errors))
+        elif ext == '.zip':
+            manifest.extend(_expand_zip(data, name, analysis_results, analysis_errors))
+        else:
+            manifest.append(_catalog_only_entry(name, ext, len(data), content_type))
+    return manifest
+
 @app.post('/api/project/upload-batch')
 async def upload_batch(http: Request, files: list[UploadFile] = File(...)):
     """Accept a complete drawing package in one operation. PDFs are actually analysed
@@ -198,25 +212,21 @@ async def upload_batch(http: Request, files: list[UploadFile] = File(...)):
     any ZIP contents that are not PDFs) are catalogued only, since this release has no
     DWG/CAD geometry reader. The merged, live project register replaces the static
     bundled sample for the remainder of this session."""
-    manifest = []
     analysis_results = []
     analysis_errors = []
     if len(files) > 100:
         raise HTTPException(413, 'Upload at most 100 files per batch.')
     total_bytes = 0
+    received = []
     for f in files:
         data = await f.read(MAX_UPLOAD_BYTES - total_bytes + 1)
         total_bytes += len(data)
         if total_bytes > MAX_UPLOAD_BYTES:
             raise HTTPException(413, 'Batch exceeds 200MB upload limit.')
-        name = f.filename or 'unnamed'
-        ext = os.path.splitext(name)[1].lower()
-        if ext == '.pdf':
-            manifest.append(_analyze_one_pdf(data, name, analysis_results, analysis_errors))
-        elif ext == '.zip':
-            manifest.extend(_expand_zip(data, name, analysis_results, analysis_errors))
-        else:
-            manifest.append(_catalog_only_entry(name, ext, len(data), f.content_type))
+        received.append((f.filename or 'unnamed', data, f.content_type))
+    # PDF analysis (pdftotext subprocess) and ZIP expansion are blocking work: run them in a
+    # worker thread so one large upload does not freeze every other request, /health included.
+    manifest = await run_in_threadpool(_process_batch, received, analysis_results, analysis_errors)
 
     register = None
     _last_register.pop(http.state.user['id'], None)
@@ -275,7 +285,7 @@ async def analyze(file: UploadFile = File(...)):
     tmp_path = _write_temp_pdf(data, file.filename or 'drawing.pdf')
     try:
         try:
-            result = analyze_pdf(tmp_path)
+            result = await run_in_threadpool(analyze_pdf, tmp_path)  # blocking: off the event loop
             result.file_name = file.filename
             for material in result.materials:
                 for evidence in material.evidence:
