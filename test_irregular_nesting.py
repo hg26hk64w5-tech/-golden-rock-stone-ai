@@ -106,6 +106,17 @@ class NestingTests(GeometryCheck):
         with self.assertRaisesRegex(ValueError, 'limit'):
             nest_irregular(req)
 
+    def test_turned_part_drops_into_the_notch_beside_a_sloping_one(self):
+        # Trimmed slab 920 x 620: a grain-kept triangle takes the lower-left half; the no-grain one
+        # fits only turned 180 degrees into the upper-right half, reached by dropping in from the top.
+        tri = [(0, 0), (900, 0), (0, 600)]
+        slab = {'width_mm': 960, 'height_mm': 660, 'kerf_mm': 4, 'edge_trim_mm': 20}
+        parts = [{'id': 'A', 'outline_mm': tri}, {'id': 'B', 'outline_mm': tri, 'no_grain': True}]
+        r = nest_irregular(IrregularRequest(parts=parts, slab=slab))
+        self.assertEqual(r['irregular']['slabs_required'], 1)
+        self.assertEqual({p['id']: p['rotation_deg'] for p in r['slabs'][0]['parts']}, {'A': 0, 'B': 180})
+        self.check(r, parts, slab)
+
     def test_fine_rotation_steps_take_fewer_parts(self):
         fine = IrregularRequest(parts=[{'id': 'T', 'outline_mm': TRI, 'quantity': 61, 'no_grain': True}],
                                 slab=SLAB, rotation_step_deg=15)

@@ -111,9 +111,12 @@ class _Sheet:
 
     def place(self, shape: Polygon) -> Optional[Tuple[float, float]]:
         """Lowest, then leftmost, free position for this shape (lower-left of its bounding box)."""
-        x0, y0 = self.usable.bounds[0], self.usable.bounds[1]
-        xs = sorted({x0} | {q.bounds[2] + self.kerf for q in self.placed})
-        ys = sorted({y0} | {q.bounds[3] + self.kerf for q in self.placed})
+        x0, y0, x1, y1 = self.usable.bounds
+        # Start points: the trim corner, just past every placed part, and also dropped in from the
+        # top / right edge so a turned part can slide down into the notch beside a sloping one.
+        w, h = shape.bounds[2], shape.bounds[3]
+        xs = sorted({x0, max(x0, x1 - w)} | {q.bounds[2] + self.kerf for q in self.placed})
+        ys = sorted({y0, max(y0, y1 - h)} | {q.bounds[3] + self.kerf for q in self.placed})
         best = None
         for x in xs:
             for y in ys:
