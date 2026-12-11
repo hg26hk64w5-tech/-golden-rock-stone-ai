@@ -255,10 +255,11 @@ def export_dxf(request: PlanRequest, http: Request):
 def export_xlsx(request: ScheduleExportRequest, http: Request):
     """Excel schedules (stones by mark, fixings, slabs to order, a cut ticket per mark) for one
     plan, PRELIMINARY - NOT FOR ORDERING. Same plan input as the DXF export, wrapped as
-    {"plan": {...}, "surface_finish": optional, "profile_cutting": optional cut list}."""
+    {"plan": {...}, "surface_finish": optional, "profile_cutting": optional cut list,
+    "fixing_specs": optional size / spec per fixing item}."""
     _remember_plan_request(http, request.plan)
     data = workbook_bytes(schedule_from_plan(request.plan, plan(request.plan), finish=request.surface_finish,
-                                             profile_cuts=request.profile_cutting))
+                                             profile_cuts=request.profile_cutting, fixing_specs=request.fixing_specs))
     return Response(data, media_type=XLSX_MEDIA_TYPE, headers={'Content-Disposition': 'attachment; filename=golden-rock-schedules-PRELIMINARY.xlsx'})
 
 @app.get('/app.js')
