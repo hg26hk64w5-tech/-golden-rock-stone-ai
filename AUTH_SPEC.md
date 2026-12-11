@@ -21,7 +21,9 @@ was protected only by one shared key, so an approval could not be tied to a real
 - **AutoCAD access key** per user, created on `/account`, for the GoldenRockBridge add-in
   (`GRLOGIN`). Sent as `Authorization: Bearer grk_…`; acts as that user with that role; stored
   as a SHA-256 hash; shown once; a new key replaces the old one; revocable. A key can never
-  manage users or keys (those need a browser session).
+  manage users or keys (those need a browser session). Changing a user's password or disabling
+  them revokes their key too, so a leaked key dies with the password reset; re-enabling a user
+  does not bring an old key back (they create a new one on `/account`).
 - **Per-user project data**: `/api/cladding/last-plan` and the uploaded-drawings register
   (`/api/project/external-stone`) are kept per user. Before 1.7.0 each was one global value,
   so anyone could read the last client drawings or plan someone else worked on.
@@ -80,6 +82,7 @@ users and approvals are lost on every redeploy. This was already true for approv
 K1 key shown once, then only its prefix; /account offers it. K2 key works like a login;
 wrong/malformed → 401. K3 even an admin key cannot manage users or keys (403). K4 new key
 replaces old; delete revokes. K5 disabled user's key fails. K6 key never stored in plain text.
+K7 a password change (store or admin page) revokes the key; re-enabling a user doesn't revive it.
 L1 each user pulls only their own last plan (plan and export-dxf both update it).
 L2 one user's uploaded drawings are not shown to another. G1 reviewer approves, engineer
 generates and downloads, anonymous gets 401.

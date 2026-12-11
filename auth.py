@@ -60,6 +60,12 @@ _DUMMY_SALT = secrets.token_bytes(16)
 _DUMMY_HASH = _hash_password('not-a-real-password', _DUMMY_SALT)
 
 
+def _drop_api_key(user: Dict[str, Any]) -> None:
+    """Forget a user's AutoCAD key (only its hash is ever stored)."""
+    for k in ('api_key_hash', 'api_key_prefix', 'api_key_created_at'):
+        user.pop(k, None)
+
+
 # -- user store ------------------------------------------------------------------------------
 class UserStore:
     """JSON file behind a lock: fine for one uvicorn worker (same as the approval store)."""
@@ -109,8 +115,7 @@ class UserStore:
             user = users.get(user_id)
             if user is None:
                 raise LookupError('No such user.')
-            for k in ('api_key_hash', 'api_key_prefix', 'api_key_created_at'):
-                user.pop(k, None)
+            _drop_api_key(user)
             self._write(users)
 
     def find_by_api_key(self, key: str) -> Optional[Dict[str, Any]]:
@@ -179,6 +184,7 @@ class UserStore:
             if disabled is not None:
                 if disabled and not user['disabled']:
                     user['session_epoch'] += 1
+                    _drop_api_key(user)  # re-enabling later must not bring an old key back
                 user['disabled'] = bool(disabled)
             if password is not None:
                 if len(password) < MIN_PASSWORD:
@@ -186,6 +192,7 @@ class UserStore:
                 salt = secrets.token_bytes(16)
                 user['salt'], user['hash'] = salt.hex(), _hash_password(password, salt)
                 user['session_epoch'] += 1
+                _drop_api_key(user)  # a password reset also ends the AutoCAD key, like sessions
             self._write(users)
         return user
 
