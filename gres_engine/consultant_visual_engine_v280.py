@@ -23,12 +23,14 @@ def _base(sp,pkg,s):
     _rect(sp,10,10,831,584); _rect(sp,15,15,826,579); _line(sp,(TB_X,15),(TB_X,579),'GR-BORDER')
     # compact consultant title block; more drawing area, less dead space
     rows=[(46,'GOLDEN ROCK MARBLE'),(28,pkg['project_identity'].get('project_name') or ''),(34,s['title']),(22,f"REF: {pkg['project_identity'].get('drawing_ref') or ''}"),(22,f"REV: {pkg['project_identity'].get('revision') or ''}"),(22,f"SCALE: {s['scale']}"),(38,'KEY PLAN'),(112,'GENERAL NOTES'),(62,'REVISION / STATUS'),(74,'CONSULTANT REVIEW'),(52,s['sheet_no'])]
-    y=579
+    y=579; notes_top=None
     for hh,label in rows:
-        _line(sp,(TB_X,y-hh),(826,y-hh),'GR-BORDER'); _txt(sp,label,(TB_X+4,y-7),2.7 if hh>=34 else 2.2,'GR-TEXT'); y-=hh
-    yy=392
+        _line(sp,(TB_X,y-hh),(826,y-hh),'GR-BORDER'); _txt(sp,label,(TB_X+4,y-7),2.7 if hh>=34 else 2.2,'GR-TEXT')
+        if label=='GENERAL NOTES': notes_top=y-7-10   # notes go under their own heading, inside its cell
+        y-=hh
+    yy=notes_top
     for i,n in enumerate(['DO NOT SCALE','USE VERIFIED STATED DIMENSIONS','VERIFY SITE DIMENSIONS BEFORE PRODUCTION','REPORT DRAWING / SPEC / BOQ DISCREPANCIES','FIXING CAPACITY REQUIRES ENGINEERING VERIFICATION'],1):
-        _txt(sp,f'{i}. {n}',(TB_X+4,yy),1.65,'GR-NOTE'); yy-=10
+        _txt(sp,f'{i}. {n}',(TB_X+4,yy),1.65,'GR-NOTE'); yy-=7
 
 def _fit(W,H,x,y,w,h):
     sc=min(w/W,h/H); return sc,x+(w-W*sc)/2,y+(h-H*sc)/2
