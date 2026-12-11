@@ -5,15 +5,16 @@ All outputs are PRELIMINARY - NOT FOR FABRICATION; missing inputs come back as R
 """
 from __future__ import annotations
 
-from typing import Literal
+from typing import Literal, Optional
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict
 
 from cladding import PlanRequest, plan
 from cnc_dxf import parts_zip
 from fixing_holes import HolePattern, hole_layout, holes_csv, holes_sheet_svg
+from install_labels import LabelOptions, SequenceRule, install_sequence, labels_pdf, sequence_elevation_svg
 from stone_set import stones_from_plan
 
 router = APIRouter(prefix='/api/fabrication', tags=['fabrication'])
@@ -57,3 +58,41 @@ def cnc_dxf_zip(body: CncRequest):
     data = parts_zip(_layout(body), view=body.view)
     return Response(data, media_type='application/zip',
                     headers={'Content-Disposition': 'attachment; filename=golden-rock-cnc-parts-PRELIMINARY.zip'})
+
+
+class LabelsRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid', allow_inf_nan=False)
+    plan: PlanRequest
+    # No default rule: without one the stones stay unnumbered and an RFI is returned.
+    sequence: Optional[SequenceRule] = None
+    label: LabelOptions = LabelOptions()
+
+
+def _sequenced(body: LabelsRequest):
+    stones = stones_from_plan(body.plan, plan(body.plan))
+    return stones, install_sequence(stones, body.sequence)
+
+
+@router.post('/install-sequence')
+def install_sequence_json(body: LabelsRequest):
+    """Install number per stone (by the stated rule) with its mark, wall and panel id."""
+    stones, seq = _sequenced(body)
+    return dict(status='PRELIMINARY', sequence=seq, stones=stones)
+
+
+@router.post('/install-sequence.svg')
+def install_sequence_svg(body: LabelsRequest):
+    stones, seq = _sequenced(body)
+    return Response(sequence_elevation_svg(stones, seq), media_type='image/svg+xml')
+
+
+@router.post('/labels.pdf')
+def stone_labels_pdf(body: LabelsRequest):
+    """One QR label page per stone: mark, wall, panel id, install number and size."""
+    stones, _ = _sequenced(body)
+    try:
+        data = labels_pdf(stones, body.label)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    return Response(data, media_type='application/pdf',
+                    headers={'Content-Disposition': 'attachment; filename=golden-rock-stone-labels-PRELIMINARY.pdf'})
