@@ -15,6 +15,7 @@ from cladding import PlanRequest, plan
 from cnc_dxf import parts_zip
 from fixing_holes import HolePattern, hole_layout, holes_csv, holes_sheet_svg
 from install_labels import LabelOptions, SequenceRule, install_sequence, labels_pdf, sequence_elevation_svg
+from irregular_nesting import IrregularRequest, nest_irregular, nesting_svg
 from revision_diff import diff_csv, diff_svg, revision_diff
 from stone_set import stones_from_plan
 
@@ -140,3 +141,22 @@ def revision_diff_csv(body: RevisionRequest):
 @router.post('/revision-diff.svg')
 def revision_diff_svg(body: RevisionRequest):
     return Response(diff_svg(_diff(body)), media_type='image/svg+xml')
+
+
+def _nest(body: IrregularRequest):
+    try:
+        return nest_irregular(body)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+
+@router.post('/irregular-nesting')
+def irregular_nesting(body: IrregularRequest):
+    """Polygon parts on slabs; only parts flagged no_grain are rotated. Compared with the current
+    rectangle / guillotine / no-rotation plan of the same parts."""
+    return _nest(body)
+
+
+@router.post('/irregular-nesting.svg')
+def irregular_nesting_svg(body: IrregularRequest):
+    return Response(nesting_svg(_nest(body)), media_type='image/svg+xml')
