@@ -11,7 +11,10 @@ Edge of a detail, seen on the stone's face (elevation view):
 """
 from __future__ import annotations
 
+from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional
+
+from ezdxf.enums import TextEntityAlignment
 
 EDGES = ('TOP', 'BOTTOM', 'LEFT', 'RIGHT')
 EDGE_OF_SIDE = {'JAMB_LEFT': 'RIGHT', 'JAMB_RIGHT': 'LEFT', 'HEAD': 'BOTTOM', 'SILL': 'TOP',
@@ -86,40 +89,133 @@ def tickets(package: Dict[str, Any], finish: Optional[str] = None) -> List[Dict[
     return out
 
 
-def annotate_cut_tickets(doc, package, finish: Optional[str] = None) -> None:
-    """One A4 landscape layout per mark (CT-ST-xx): the stone outline with each edge's work
-    written on that edge, the data table and the open items. Display sketch is not to scale."""
-    for layer, color in (('GR-CT-STONE', 7), ('GR-CT-TEXT', 7), ('GR-CT-RFI', 6)):
+def edge_lengths(ticket: Dict[str, Any]) -> tuple:
+    """(metres of edge work taken from details, metres of edges with no confirmed finish) over every
+    piece of the mark: TOP and BOTTOM edges are the width, LEFT and RIGHT the height."""
+    done = open_ = 0.0
+    for v in ticket['variants']:
+        for e in EDGES:
+            length = (ticket['width_mm'] if e in ('TOP', 'BOTTOM') else ticket['height_mm']) * v['quantity'] / 1000
+            if any('RFI' in w for w in v['edges'][e]):
+                open_ += length
+            else:
+                done += length
+    return done, open_
+
+
+def _edge_segment(edge: str, x0: float, y0: float, sw: float, sh: float, inset: float):
+    return {'TOP': ((x0 + inset, y0 + sh - inset), (x0 + sw - inset, y0 + sh - inset)),
+            'BOTTOM': ((x0 + inset, y0 + inset), (x0 + sw - inset, y0 + inset)),
+            'LEFT': ((x0 + inset, y0 + inset), (x0 + inset, y0 + sh - inset)),
+            'RIGHT': ((x0 + sw - inset, y0 + inset), (x0 + sw - inset, y0 + sh - inset))}[edge]
+
+
+def _dimension(lay, a, b, offset, text, vertical):
+    """A plain dimension: two extension lines, the dimension line with oblique ticks and the real
+    size in mm. Drawn as lines so it needs no dimension style in the host drawing."""
+    attribs = {'layer': 'GR-CT-DIM'}
+    (ax, ay), (bx, by) = a, b
+    if vertical:
+        d = ax - offset
+        lay.add_line((ax - 1, ay), (d - 2, ay), dxfattribs=attribs)
+        lay.add_line((bx - 1, by), (d - 2, by), dxfattribs=attribs)
+        lay.add_line((d, ay), (d, by), dxfattribs=attribs)
+        for y in (ay, by):
+            lay.add_line((d - 1, y - 1), (d + 1, y + 1), dxfattribs=attribs)
+        lay.add_text(text, height=2.5, rotation=90, dxfattribs=attribs).set_placement(
+            (d - 1, (ay + by) / 2), align=TextEntityAlignment.BOTTOM_CENTER)
+    else:
+        d = ay - offset
+        lay.add_line((ax, ay - 1), (ax, d - 2), dxfattribs=attribs)
+        lay.add_line((bx, by - 1), (bx, d - 2), dxfattribs=attribs)
+        lay.add_line((ax, d), (bx, d), dxfattribs=attribs)
+        for x in (ax, bx):
+            lay.add_line((x - 1, d - 1), (x + 1, d + 1), dxfattribs=attribs)
+        lay.add_text(text, height=2.5, dxfattribs=attribs).set_placement(
+            ((ax + bx) / 2, d + 1), align=TextEntityAlignment.BOTTOM_CENTER)
+
+
+def _edge_marks(lay, edge: str, works: List[str], x0, y0, sw, sh) -> None:
+    """Edge work drawn on the edge itself: a solid band for work taken from a detail, a row of
+    small circles for an edge whose finish is still RFI."""
+    if any('RFI' in w for w in works):
+        (ax, ay), (bx, by) = _edge_segment(edge, x0, y0, sw, sh, 1.5)
+        span = max(abs(bx - ax), abs(by - ay))
+        cut = min(3.0, span / 4) / span  # keep clear of the corners, where the next edge's mark sits
+        ax, ay, bx, by = ax + (bx - ax) * cut, ay + (by - ay) * cut, bx - (bx - ax) * cut, by - (by - ay) * cut
+        n = max(2, int(span // 6) + 1)
+        for i in range(n):
+            f = i / (n - 1)
+            lay.add_circle((ax + (bx - ax) * f, ay + (by - ay) * f), 0.6, dxfattribs={'layer': 'GR-CT-EDGE-RFI'})
+    else:
+        a, b = _edge_segment(edge, x0, y0, sw, sh, 1.0)
+        lay.add_lwpolyline([a, b], dxfattribs={'layer': 'GR-CT-EDGE', 'const_width': 1.0})
+
+
+def annotate_cut_tickets(doc, package, finish: Optional[str] = None, project: Optional[str] = None,
+                         revision: Optional[str] = None, issued: Optional[date] = None) -> None:
+    """One A4 landscape layout per mark (CT-ST-xx): the stone outline with its real dimensions,
+    each edge's work drawn on that edge and written beside it, a legend, the data table with edge
+    work in metres, a title strip (project, revision, sheet n / N, date) and the open items.
+    Sketch is not to scale; the dimensions are the stone's real sizes in mm."""
+    for layer, color in (('GR-CT-STONE', 7), ('GR-CT-TEXT', 7), ('GR-CT-RFI', 6), ('GR-CT-DIM', 7),
+                         ('GR-CT-EDGE', 3), ('GR-CT-EDGE-RFI', 6)):
         if layer not in doc.layers:
             doc.layers.add(layer, color=color)
-    for t in tickets(package, finish):
+    issued = issued or datetime.now(timezone.utc).date()
+    all_tickets = tickets(package, finish)
+    for sheet_no, t in enumerate(all_tickets, 1):
         lay = doc.layouts.new(f"CT-{t['mark']}")
         lay.page_setup(size=(297, 210), margins=(10, 10, 10, 10))
         txt = lambda s, x, y, h=2.5, layer='GR-CT-TEXT': lay.add_text(s, height=h, dxfattribs={'insert': (x, y), 'layer': layer})
         txt(f"CUT TICKET {t['mark']}", 0, 182, 6)
         txt('DRAFT - NOT FOR CUTTING - SITE SURVEY AND APPROVAL PENDING', 0, 175, 3, 'GR-CT-RFI')
-        # sketch: proportional rectangle inside a 100 x 80 box, edges labelled outside it
+        # title strip, top right
+        lay.add_lwpolyline([(188, 165), (277, 165), (277, 190), (188, 190)], close=True, dxfattribs={'layer': 'GR-CT-TEXT'})
+        strip = [('PROJECT', project or 'RFI - project name not given'),
+                 ('REVISION', revision or 'RFI - revision not given'),
+                 ('SHEET', f'{sheet_no} / {len(all_tickets)}'), ('DATE', issued.isoformat())]
+        for n, (label, value) in enumerate(strip):
+            y = 185 - n * 6
+            txt(label, 190, y, 2)
+            txt(value, 212, y, 2.2, 'GR-CT-RFI' if value.startswith('RFI') else 'GR-CT-TEXT')
+        # sketch: proportional rectangle inside a 95 x 75 box, real sizes dimensioned
         w, h = t['width_mm'], t['height_mm']
-        k = min(100 / w, 80 / h)
-        x0, y0 = 30, 60
+        k = min(95 / w, 75 / h)
+        x0, y0 = 40, 66
         sw, sh = w * k, h * k
         lay.add_lwpolyline([(x0, y0), (x0 + sw, y0), (x0 + sw, y0 + sh), (x0, y0 + sh)], close=True,
                            dxfattribs={'layer': 'GR-CT-STONE'})
-        txt(f"{w:g} x {h:g} x {t['thickness_mm']:g} mm (NTS)", x0, y0 + sh / 2, 2.5)
+        txt(f"{w:g} x {h:g} x {t['thickness_mm']:g} mm (NTS)", x0 + 5, y0 + sh / 2, 2.5)
+        _dimension(lay, (x0, y0), (x0 + sw, y0), 9, f'{w:g}', vertical=False)
+        _dimension(lay, (x0, y0), (x0, y0 + sh), 9, f'{h:g}', vertical=True)
         v0 = t['variants'][0]['edges']
+        for e in EDGES:
+            _edge_marks(lay, e, v0[e], x0, y0, sw, sh)
         txt('TOP: ' + '; '.join(v0['TOP']), x0, y0 + sh + 3, 2)
-        txt('BOTTOM: ' + '; '.join(v0['BOTTOM']), x0, y0 - 5, 2)
-        lay.add_mtext('LEFT: ' + '; '.join(v0['LEFT']), dxfattribs={'insert': (0, y0 + sh), 'width': 28, 'char_height': 2,
+        txt('BOTTOM: ' + '; '.join(v0['BOTTOM']), x0, y0 - 16, 2)
+        lay.add_mtext('LEFT: ' + '; '.join(v0['LEFT']), dxfattribs={'insert': (0, y0 + sh), 'width': 26, 'char_height': 2,
                                                                      'layer': 'GR-CT-TEXT'})
-        lay.add_mtext('RIGHT: ' + '; '.join(v0['RIGHT']), dxfattribs={'insert': (x0 + sw + 3, y0 + sh), 'width': 50,
+        lay.add_mtext('RIGHT: ' + '; '.join(v0['RIGHT']), dxfattribs={'insert': (x0 + sw + 3, y0 + sh), 'width': 46,
                                                                        'char_height': 2, 'layer': 'GR-CT-TEXT'})
+        done_m, open_m = edge_lengths(t)
         rows = [('MATERIAL', t['material']), ('FINISH', t['finish'] or FINISH_RFI),
                 ('THICKNESS mm', f"{t['thickness_mm']:g}"), ('W x H mm', f"{w:g} x {h:g}"),
                 ('QUANTITY', str(t['quantity'])), ('FACE AREA m2', f"{t['area_m2']:.2f}"),
-                ('EDGE VARIANTS', str(len(t['variants'])))]
+                ('EDGE VARIANTS', str(len(t['variants']))),
+                ('EDGE WORK m', f'{done_m:.2f}'), ('EDGE RFI m', f'{open_m:.2f}')]
         for n, (k_, v) in enumerate(rows):
-            txt(k_, 190, 160 - n * 7)
-            txt(v, 225, 160 - n * 7, 2.5, 'GR-CT-RFI' if v == FINISH_RFI else 'GR-CT-TEXT')
+            txt(k_, 190, 156 - n * 6.5)
+            red = v == FINISH_RFI or (k_ == 'EDGE RFI m' and open_m > 0)
+            txt(v, 225, 156 - n * 6.5, 2.5, 'GR-CT-RFI' if red else 'GR-CT-TEXT')
+        # legend
+        ly = 92
+        lay.add_lwpolyline([(190, ly + 1), (200, ly + 1)], dxfattribs={'layer': 'GR-CT-TEXT', 'color': 3, 'const_width': 1.0})
+        txt('EDGE WORK FROM DETAILS', 203, ly, 2)
+        for i in range(3):
+            lay.add_circle((190 + i * 5, ly - 5), 0.6, dxfattribs={'layer': 'GR-CT-TEXT', 'color': 6})
+        txt('NO CONFIRMED FINISH (RFI)', 203, ly - 6, 2, 'GR-CT-RFI')
+        txt('EDGE m: ALL PIECES OF THIS MARK', 190, ly - 12, 1.8)
         if len(t['variants']) == 1:
             listing = 'PANELS: ' + ', '.join(t['panel_ids'])
         else:  # several edge layouts: the sketch shows variant 1, every variant is listed in full
