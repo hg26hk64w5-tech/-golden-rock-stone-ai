@@ -37,7 +37,9 @@ COOKIE = 'gr_session'
 SESSION_SECONDS = 12 * 3600
 MIN_PASSWORD = 10
 MIN_ADMIN_BOOTSTRAP_PASSWORD = 12
-LOCK_FAILURES = 5
+LOCK_FAILURES = 5            # one email from one address
+LOCK_IP_FAILURES = 20        # one address, any emails
+LOCK_EMAIL_FAILURES = 50     # one email, any addresses (backstop against spread-out guessing)
 LOCK_SECONDS = 15 * 60
 # pwa.PUBLIC_PATHS: the phone-app manifest, service worker and icons (static, no project data).
 PUBLIC_PATHS = {'/health', '/login', '/logout', *pwa.PUBLIC_PATHS}
@@ -270,17 +272,54 @@ def reset_lockouts() -> None:
         _failures.clear()
 
 
-def _recent_failures(email: str) -> List[float]:
+_MAX_TRACKED = 10_000  # bound memory: prune expired counters once this many keys exist
+
+
+def client_ip(request: Request) -> str:
+    """The caller's address. Railway's edge sets X-Real-IP to the client's IP; without it (local
+    runs, tests) fall back to the socket peer."""
+    real = (request.headers.get('x-real-ip') or '').strip()
+    if real:
+        return real[:64]
+    return request.client.host if request.client else 'unknown'
+
+
+def _lock_keys(email: str, ip: str) -> Dict[str, int]:
+    return {f'pair:{email}|{ip}': LOCK_FAILURES, f'ip:{ip}': LOCK_IP_FAILURES,
+            f'email:{email}': LOCK_EMAIL_FAILURES}
+
+
+def _recent(key: str, cutoff: float) -> List[float]:
+    hits = [t for t in _failures.get(key, []) if t > cutoff]
+    if hits:
+        _failures[key] = hits
+    else:
+        _failures.pop(key, None)
+    return hits
+
+
+def _is_locked(email: str, ip: str) -> bool:
     cutoff = time.time() - LOCK_SECONDS
     with _fail_lock:
-        hits = [t for t in _failures.get(email, []) if t > cutoff]
-        _failures[email] = hits
-        return hits
+        return any(len(_recent(key, cutoff)) >= limit for key, limit in _lock_keys(email, ip).items())
 
 
-def _record_failure(email: str) -> None:
+def _record_failure(email: str, ip: str) -> None:
+    now = time.time()
     with _fail_lock:
-        _failures.setdefault(email, []).append(time.time())
+        if len(_failures) >= _MAX_TRACKED:
+            for key in list(_failures):
+                _recent(key, now - LOCK_SECONDS)
+        for key in _lock_keys(email, ip):
+            _failures.setdefault(key, []).append(now)
+
+
+def _clear_after_success(email: str, ip: str) -> None:
+    # The address's own count stays: signing in to one's own account must not reset a
+    # count built up by guessing other people's passwords.
+    with _fail_lock:
+        _failures.pop(f'pair:{email}|{ip}', None)
+        _failures.pop(f'email:{email}', None)
 
 
 # -- request helpers -------------------------------------------------------------------------
@@ -395,15 +434,15 @@ def login_form(request: Request, next: str = '/'):
 
 @router.post('/login', include_in_schema=False)
 def login(request: Request, email: str = Form(''), password: str = Form(''), next: str = '/'):
-    key = email.strip().lower()
-    if len(_recent_failures(key)) >= LOCK_FAILURES:
+    key, ip = email.strip().lower(), client_ip(request)
+    if _is_locked(key, ip):
         return HTMLResponse(_login_page('Too many failed attempts. Try again in 15 minutes.', email, next),
                             status_code=429)
     user = get_store().verify(key, password)
     if user is None:
-        _record_failure(key)
+        _record_failure(key, ip)
         return HTMLResponse(_login_page('Incorrect email or password.', email, next), status_code=401)
-    _failures.pop(key, None)
+    _clear_after_success(key, ip)
     response = RedirectResponse(safe_next(next), status_code=303)
     secure = request.url.scheme == 'https' or request.headers.get('x-forwarded-proto', '') == 'https'
     response.set_cookie(COOKIE, make_session_value(user), max_age=SESSION_SECONDS, httponly=True,

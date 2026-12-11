@@ -40,8 +40,12 @@ SSO / Microsoft login, 2FA, password-reset by email, per-project permissions, au
   (session is checked against the user's `session_epoch`).
 - **CSRF**: SameSite=Lax cookie, plus state-changing requests whose `Origin` header names
   another site are refused (403).
-- **Brute force**: 5 failed logins for one email within 15 minutes → that email is locked for
-  15 minutes.
+- **Brute force** (failures within 15 minutes, address from Railway's `X-Real-IP`):
+  5 for one email from one address → that email is locked for that address; 20 from one
+  address for any emails → that address is locked; 50 for one email from any addresses →
+  that email is locked everywhere. A lock lasts 15 minutes. So a stranger can't lock a
+  colleague out by typing their email five times, and one address can't spray guesses.
+  A successful login clears its email's counts, not the address's.
 - Unauthenticated: browser page requests → redirect to `/login?next=…`; API calls → 401 JSON.
   Wrong role → 403.
 - `next` only accepts same-site paths (starting with a single `/`), so login can't be used

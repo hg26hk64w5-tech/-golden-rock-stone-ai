@@ -4,9 +4,11 @@ import json
 import os
 import time
 import unittest
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
+import auth
 import testing_support as test_support
 
 PROTECTED_PAGES = ['/', '/admin/users']
@@ -144,6 +146,60 @@ class T07_Lockout(AuthTestCase):
         # another account is not affected
         self.assertEqual(self.login(*self.env.reviewer).status_code, 303)
 
+
+class T07b_LockoutIsPerSource(AuthTestCase):
+    """Railway's edge puts the caller's address in X-Real-IP. Lockout counts failures per
+    email *and* address, per address, and per email across all addresses, so a stranger can't
+    lock a colleague out by typing their email five times, and one address can't spray guesses."""
+
+    def login_from(self, ip, email, password):
+        return self.client.post('/login', data={'email': email, 'password': password},
+                                headers={'X-Real-IP': ip}, follow_redirects=False)
+
+    def test_a_stranger_cannot_lock_someone_out_from_another_address(self):
+        email, pw = self.env.engineer
+        for _ in range(5):
+            self.assertEqual(self.login_from('203.0.113.9', email, 'wrong-password-123').status_code, 401)
+        self.assertEqual(self.login_from('203.0.113.9', email, pw).status_code, 429)
+        self.assertEqual(self.login_from('198.51.100.7', email, pw).status_code, 303)
+
+    def test_one_address_guessing_many_emails_is_blocked(self):
+        for i in range(auth.LOCK_IP_FAILURES):
+            self.login_from('203.0.113.9', f'nobody{i}@goldenrock.ae', 'wrong-password-123')
+        # even a correct login from that address waits now ...
+        self.assertEqual(self.login_from('203.0.113.9', *self.env.reviewer).status_code, 429)
+        # ... while everyone else signs in normally
+        self.assertEqual(self.login_from('198.51.100.7', *self.env.reviewer).status_code, 303)
+
+    def test_guessing_one_email_from_many_addresses_still_locks_it(self):
+        email, pw = self.env.engineer
+        for i in range(auth.LOCK_EMAIL_FAILURES):
+            self.login_from(f'10.0.{i // 250}.{i % 250}', email, 'wrong-password-123')
+        self.assertEqual(self.login_from('198.51.100.7', email, pw).status_code, 429)
+
+    def test_success_clears_that_addresss_count_for_the_email(self):
+        email, pw = self.env.engineer
+        for _ in range(4):
+            self.login_from('203.0.113.9', email, 'wrong-password-123')
+        self.assertEqual(self.login_from('203.0.113.9', email, pw).status_code, 303)
+        for _ in range(4):
+            self.assertEqual(self.login_from('203.0.113.9', email, 'wrong-password-123').status_code, 401)
+        self.assertEqual(self.login_from('203.0.113.9', email, pw).status_code, 303)
+
+    def test_old_failures_expire(self):
+        email, pw = self.env.engineer
+        for _ in range(5):
+            self.login_from('203.0.113.9', email, 'wrong-password-123')
+        with patch.object(auth.time, 'time', return_value=time.time() + auth.LOCK_SECONDS + 1):
+            self.assertEqual(self.login_from('203.0.113.9', email, pw).status_code, 303)
+
+    def test_failure_counters_do_not_grow_without_limit(self):
+        with patch.object(auth, '_MAX_TRACKED', 6):
+            for i in range(3):
+                self.login_from(f'203.0.113.{i}', f'old{i}@goldenrock.ae', 'wrong-password-123')
+            with patch.object(auth.time, 'time', return_value=time.time() + auth.LOCK_SECONDS + 1):
+                self.login_from('198.51.100.7', 'new@goldenrock.ae', 'wrong-password-123')
+            self.assertEqual(len(auth._failures), 3)  # the expired ones were pruned
 
 class T08_ApprovalRoles(AuthTestCase):
     def _approve(self):
