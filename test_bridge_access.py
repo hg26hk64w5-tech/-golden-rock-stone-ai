@@ -88,6 +88,47 @@ class K5_DisabledUser(BridgeTestCase):
         self.assertEqual(self.anon.get('/api/auth/me', headers=self.bearer(key)).status_code, 401)
 
 
+class K7_PasswordChangeKillsKey(BridgeTestCase):
+    """A stolen AutoCAD key must not outlive the password reset that follows the theft."""
+
+    def _uid(self):
+        return self.env.store.get_by_email(self.env.engineer[0])['id']
+
+    def test_password_change_revokes_the_key(self):
+        _, key = self.key_for('engineer')
+        self.env.store.update_user(self._uid(), password='a-brand-new-password')
+        self.assertEqual(self.anon.get('/api/auth/me', headers=self.bearer(key)).status_code, 401)
+        self.assertIsNone(self.env.store.get(self._uid()).get('api_key_hash'))
+
+    def test_admin_password_reset_on_the_website_revokes_the_key(self):
+        _, key = self.key_for('engineer')
+        admin = ts.logged_in_client(self.env, 'admin')
+        r = admin.patch(f'/api/auth/users/{self._uid()}', json={'password': 'reset-by-admin-123'})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(self.anon.get('/api/auth/me', headers=self.bearer(key)).status_code, 401)
+
+    def test_re_enabling_a_user_does_not_bring_the_old_key_back(self):
+        _, key = self.key_for('engineer')
+        self.env.store.update_user(self._uid(), disabled=True)
+        self.env.store.update_user(self._uid(), disabled=False)
+        self.assertEqual(self.anon.get('/api/auth/me', headers=self.bearer(key)).status_code, 401)
+
+    def test_name_or_role_change_keeps_the_key(self):
+        _, key = self.key_for('engineer')
+        self.env.store.update_user(self._uid(), name='Eli E.', role='reviewer')
+        self.assertEqual(self.anon.get('/api/auth/me', headers=self.bearer(key)).status_code, 200)
+
+    def test_a_new_key_works_after_the_password_change(self):
+        self.key_for('engineer')
+        self.env.store.update_user(self._uid(), password='a-brand-new-password')
+        fresh = TestClient(self.env.main.app)
+        r = fresh.post('/login', data={'email': self.env.engineer[0], 'password': 'a-brand-new-password'},
+                       follow_redirects=False)
+        self.assertEqual(r.status_code, 303)
+        new_key = fresh.post('/api/auth/api-key').json()['key']
+        self.assertEqual(self.anon.get('/api/auth/me', headers=self.bearer(new_key)).status_code, 200)
+
+
 class K6_KeyStoredHashed(BridgeTestCase):
     def test_plain_key_never_on_disk(self):
         _, key = self.key_for('engineer')
