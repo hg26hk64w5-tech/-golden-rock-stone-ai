@@ -70,3 +70,20 @@ check: compare two versions and show which stones changed, before anything is re
   (removed), `redrill` (holes only), `move_only`, `relabel` (mark, id or place changed).
 - Holes are compared only when both versions give a hole pattern; otherwise a note says so.
 - `input_changes` lists every plan / hole input that differs (e.g. `plan.height_mm`).
+
+## 5. Irregular shape nesting with rotation (`irregular_nesting.py`)
+Like the true-shape nesting in HS工具箱 (T5 typesetting) and Alphacam: place the real outlines
+(triangles, L shapes, trapezoids) on the slab instead of their bounding rectangles.
+- `POST /api/fabrication/irregular-nesting` JSON, `.svg` slabs with the parts placed.
+  Body `{"parts": [{"id", "outline_mm", "quantity", "no_grain"}], "slab": {...},
+  "rotation_step_deg": 90 | 45 | 15}`.
+- Outlines are drawn with the grain along +y. A part turns only when `no_grain` is true; every
+  other part keeps its drawn orientation (current behaviour, so veining stays in line).
+- Method: largest part first, bottom-left fill with sliding, exact kerf gap between parts, edge
+  trim kept. Heuristic, not a proven minimum.
+- The answer compares with the current way (bounding rectangles, guillotine strips, no
+  rotation): `slabs_saved`, yield of both.
+- Limits per request: 300 parts; with no-grain parts, 150 at 45° and 60 at 15° steps (finer
+  steps try more orientations and take longer).
+- These outlines need a CNC or waterjet; a bridge saw cannot follow them. Slab defects and vein
+  matching are not modelled here.
