@@ -253,10 +253,11 @@ def export_dxf(request: PlanRequest, http: Request):
 
 @app.post('/api/cladding/export-xlsx')
 def export_xlsx(request: ScheduleExportRequest, http: Request):
-    """Excel schedules (stones by mark, fixings, slabs to order) for one plan, PRELIMINARY -
-    NOT FOR ORDERING. Same plan input as the DXF export, wrapped as {"plan": {...}}."""
+    """Excel schedules (stones by mark, fixings, slabs to order, a cut ticket per mark) for one
+    plan, PRELIMINARY - NOT FOR ORDERING. Same plan input as the DXF export, wrapped as
+    {"plan": {...}, "surface_finish": optional}."""
     _remember_plan_request(http, request.plan)
-    data = workbook_bytes(schedule_from_plan(request.plan, plan(request.plan)))
+    data = workbook_bytes(schedule_from_plan(request.plan, plan(request.plan), finish=request.surface_finish))
     return Response(data, media_type=XLSX_MEDIA_TYPE, headers={'Content-Disposition': 'attachment; filename=golden-rock-schedules-PRELIMINARY.xlsx'})
 
 @app.get('/app.js')
