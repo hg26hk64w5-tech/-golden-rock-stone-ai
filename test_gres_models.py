@@ -69,6 +69,15 @@ class ValidationTests(unittest.TestCase):
         model = GresProjectSubmission(**valid_payload())
         self.assertEqual({w.elevation for w in model.walls}, {"A", "B", "C", "D"})
 
+    def test_missing_allowances_are_not_filled_with_zero(self):
+        payload = valid_payload()
+        for wall in payload["walls"]:
+            wall.pop("kerf_mm"); wall.pop("edge_trim_mm")
+        raw = GresProjectSubmission(**payload).to_raw_dict()
+        for wall in raw["walls"]:
+            self.assertNotIn("kerf_mm", wall)
+            self.assertNotIn("edge_trim_mm", wall)
+
     def test_unknown_field_is_rejected(self):
         payload = valid_payload(); payload["not_a_real_field"] = 1
         with self.assertRaises(ValidationError):

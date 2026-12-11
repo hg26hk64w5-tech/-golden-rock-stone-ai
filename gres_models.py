@@ -94,8 +94,9 @@ class GresWall(Strict):
     # low-risk follow-up -- deliberately not guessed here.
     fixing_system: Optional[str] = Field(default=None, max_length=80)
     substrate: Optional[str] = Field(default=None, max_length=160)
-    kerf_mm: float = Field(default=0.0, ge=0)
-    edge_trim_mm: float = Field(default=0.0, ge=0)
+    # No assumed 0: a missing allowance reaches the engine as missing and becomes an RFI there.
+    kerf_mm: Optional[float] = Field(default=None, ge=0)
+    edge_trim_mm: Optional[float] = Field(default=None, ge=0)
     # Wall-level details (validated in depth by the engine: verified datums or RFI).
     corners: Optional[List[Dict[str, Any]]] = None
     base: Optional[Dict[str, Any]] = None

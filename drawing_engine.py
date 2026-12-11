@@ -137,7 +137,12 @@ def build_drawings(p, result):
     else:
         text(ox,h+120,'S02 - FIXING SETTING OUT',height=40)
         text(ox,0,'Installation system not yet selected; fixing detail RFI.')
-    if p.system in ('U','L','Z','OMEGA'):
+    support_face=(result.get('connection_geometry') or {}).get('support_face_from_wall_mm')
+    if p.system=='U' and support_face is None:
+        # Never draw the U build-up on an assumed 110mm: the section is withheld until the
+        # wall-to-outer-channel-face distance is supplied for this project.
+        rfi('connection.support_face_from_wall_mm','S03 build-up section withheld: enter the confirmed wall-to-outer-U-channel-face distance.')
+    elif p.system in ('U','L','Z','OMEGA'):
         # Build-up section is generic to the wall zone, not specific to U-Channel, so it
         # is shown for every installation system once one is selected.
         sx,sy=0,-1500
@@ -152,7 +157,7 @@ def build_drawings(p, result):
         if p.system=='U':
             # The confirmed 110mm terminates at the OUTER channel face. Rock wool
             # and waterproofing are inside this build-up and are never added to it.
-            layers.append(('WALL TO OUTER U-CHANNEL FACE = 110mm',110,'GR_CAVITY'))
+            layers.append((f'WALL TO OUTER U-CHANNEL FACE = {support_face:g}mm',support_face,'GR_CAVITY'))
             layers.append(('U-CHANNEL SS316 41x41x41, gauge 3mm',41,'GR_CHANNEL'))
             conn=result.get('connection_geometry') or {}
             layers.append((f'SCREW PROJECTION {conn.get("screw_projection_mm") or "RFI"}mm; STONE EMBEDMENT {conn.get("embedment_mm") or "RFI"}mm',40,'GR_FIXING'))
@@ -175,7 +180,10 @@ def build_drawings(p, result):
             text(tx,ty,label,height=20)
             x+=width*scale
         text(sx,sy-70,'Channel/bracket/anchor attachment: project-specific geometry RFI; section enlarged, do not scale.',height=19)
-        text(sx,sy-190,'110mm is measured wall face to outer support face; waterproofing and Rock Wool are contained within this build-up.',height=19)
+        if support_face is not None:
+            text(sx,sy-190,f'{support_face:g}mm is measured wall face to outer support face; waterproofing and Rock Wool are contained within this build-up.',height=19)
+        else:
+            text(sx,sy-190,'Wall-to-support distance is measured from the structural wall face (RFI); waterproofing and Rock Wool are contained within this build-up.',height=19)
         text(sx,sy-110,'Final stone sealer: approved breathable/non-staining product; compatibility and coverage RFI.',height=19)
         if p.system=='U':
             text(sx,sy-150,f'Per channel: 4 large 100x100 + 4 reverse 50x100; 4 anchors per bracket. Pin diameter 5; penetration {conn.get("embedment_mm") or "RFI"}mm.',height=19)

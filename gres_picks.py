@@ -152,8 +152,22 @@ def build_submission(draft: Dict[str, Any], actor: str, t: Dict[str, Any]) -> Di
     nums = {}
     for k in ("stone_thickness_mm", "preferred_panel_width_mm"):
         nums[k] = _num("template." + k, t.get(k))
-    for k, default in (("max_panel_height_mm", 700.0), ("kerf_mm", 0.0), ("edge_trim_mm", 0.0)):
-        nums[k] = _num("template." + k, t.get(k, default), positive=(k == "max_panel_height_mm"))
+    nums["max_panel_height_mm"] = _num("template.max_panel_height_mm", t.get("max_panel_height_mm", 700.0))
+    # Cutting allowances are never assumed: 0 is a valid answer but must be entered.
+    for k in ("kerf_mm", "edge_trim_mm"):
+        if t.get(k) is None:
+            raise PickError(f"template.{k} is required (enter 0 if the approved value is zero)")
+        nums[k] = _num("template." + k, t[k], positive=False)
+    # The picked walls are drawn from their bottom edge (y = 0). That edge is only labelled
+    # FFL +-0.000 when the engineer enters that level; it is never assumed.
+    ffl = t.get("ffl_level_m")
+    if ffl is None:
+        raise PickError("template.ffl_level_m is required: enter the FFL level (m) at the bottom of the picked walls")
+    if isinstance(ffl, bool) or not isinstance(ffl, (int, float)) or ffl != ffl or ffl in (float("inf"), float("-inf")):
+        raise PickError("template.ffl_level_m must be a number")
+    if ffl != 0:
+        raise PickError("template.ffl_level_m: picked walls are drawn from FFL +-0.000 (wall bottoms); "
+                        "a wall base at another level is not supported yet - raise an RFI")
     inst_in = t.get("installation") or {}
     when = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     source = f"SYSTEM TEMPLATE {t['project_id']} {t['revision']} - confirmed by {actor} {when}"
@@ -208,7 +222,8 @@ def picks_page(user: Dict[str, Any], draft: Dict[str, Any]) -> str:
               ("material_code", "Material code", "text", ""), ("stone_thickness_mm", "Stone thickness mm", "number", ""),
               ("fixing_system", "Fixing system", "text", "U_CHANNEL"), ("substrate", "Substrate", "text", ""),
               ("preferred_panel_width_mm", "Preferred panel width mm", "number", ""), ("max_panel_height_mm", "Max panel height mm", "number", "700"),
-              ("kerf_mm", "Joint inset (kerf) mm", "number", "0"), ("edge_trim_mm", "Edge trim mm", "number", "0")]
+              ("kerf_mm", "Joint inset (kerf) mm", "number", ""), ("edge_trim_mm", "Edge trim mm", "number", ""),
+              ("ffl_level_m", "FFL level at wall bottoms (m)", "number", "")]
     inst = [(k, k, "number", "") for k in (*INSTALL_REQUIRED, *INSTALL_OPTIONAL)]
     def inp(k, label, typ, val, group=""):
         return f"<label>{_esc(label)}<input name='{group}{k}' type='{typ}' step='any' value='{_esc(val)}'></label>"

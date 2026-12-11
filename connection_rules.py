@@ -13,8 +13,11 @@ def resolve_connection(p, rfi):
     t=p.material.thickness_mm if p.material else None
     embed={20:8,30:14}.get(t)
     projection=50 if p.system=='L' else 40 if p.system in ('U','Z','OMEGA') else None
-    support=110 if p.system=='U' else p.connection.support_face_from_wall_mm
-    if p.system=='U' and p.connection.support_face_from_wall_mm not in (None,110):
+    # Never assumed: the U-channel 110mm is checked against, not filled in. Whether 110mm is a
+    # company standard or set per project is still an open question, so the value must be
+    # supplied for every system and a missing one stays RFI_REQUIRED.
+    support=p.connection.support_face_from_wall_mm
+    if p.system=='U' and support is not None and support!=110:
         rfi('connection.support_face_from_wall_mm','U outer face is 110mm from structural wall face; supplied value conflicts.')
         support=None
     if embed is None:

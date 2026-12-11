@@ -10,7 +10,8 @@ from cladding import PlanRequest, plan
 FIXTURE = os.path.join(os.path.dirname(__file__), 'fixtures', 'AR-509.pdf')
 
 BASE = {'system':'U','u_channel_count':3,'width_mm':3200,'height_mm':2100,'dimensions_verified':True,
-        'material':{'name':'Travertine','slabs':[{'width_mm':2500,'height_mm':1400}],'kerf_mm':3,'edge_trim_mm':10},
+        'material':{'name':'Travertine','slabs':[{'width_mm':2500,'height_mm':1400}],'thickness_mm':20,'kerf_mm':3,'edge_trim_mm':10},
+        'connection':{'support_face_from_wall_mm':110},
         'survey':{'datum':'Grid A, positive outward','wall_offsets_mm':[-10,0,8], 'cavity_reference':'waterproofing_face','bracket_projection_mm':100,'projection_approved':True,'adjustment_capacity_mm':18}}
 
 class CladdingTests(unittest.TestCase):
@@ -37,6 +38,28 @@ class CladdingTests(unittest.TestCase):
         self.assertIsNone(self.run_plan(material=None)['layout'])
     def test_missing_allowances(self):
         m=copy.deepcopy(BASE['material']);m.pop('kerf_mm');self.assertIsNone(self.run_plan(material=m)['layout'])
+    def test_missing_thickness_is_rfi_not_a_drawing(self):
+        m=copy.deepcopy(BASE['material']);m.pop('thickness_mm')
+        r=self.run_plan(material=m)
+        self.assertIn('material.thickness_mm',self.fields(r));self.assertEqual(r['status'],'RFI_REQUIRED')
+        self.assertIsNone(r['layout']);self.assertEqual(r['cutting_list']['items'],[]);self.assertEqual(r['drawing_package']['entities'],[])
+        self.assertIsNone(r['rules']['stone_thickness_mm']);self.assertIsNone(r['detail_sheet']['profile_dimensions']['stone_thickness_mm'])
+        self.assertIsNone(r['u_channel_detail']['channel_section']['stone_thickness_mm'])
+        self.assertNotIn('Stone thickness conflicts',str(r['rfis']))
+    def test_missing_u_support_face_is_rfi_not_110(self):
+        r=self.run_plan(connection={})
+        self.assertIn('connection.support_face_from_wall_mm',self.fields(r));self.assertEqual(r['status'],'RFI_REQUIRED')
+        self.assertIsNone(r['connection_geometry']['support_face_from_wall_mm']);self.assertIsNone(r['connection_geometry']['final_stone_face_from_wall_mm'])
+        self.assertIsNone(r['u_channel_detail']['channel_section']['support_face_from_wall_mm'])
+        self.assertFalse(any(e.get('sheet')=='S03' for e in r['drawing_package']['entities']))
+    def test_supplied_u_support_face_matches_previous_geometry(self):
+        g=self.run_plan()['connection_geometry']
+        self.assertEqual((g['support_face_from_wall_mm'],g['stone_back_from_wall_mm'],g['final_stone_face_from_wall_mm']),(110,142,162))
+    def test_u_support_face_other_than_110_still_conflicts(self):
+        r=self.run_plan(connection={'support_face_from_wall_mm':100});self.assertIn('connection.support_face_from_wall_mm',self.fields(r))
+    def test_material_weight_never_assumed(self):
+        r=self.run_plan(material_type='Travertine');self.assertIsNone(r['rules']['material_weight_kg_m2']);self.assertIn('material_weight_kg_m2',self.fields(r))
+        r=self.run_plan(material_type='Travertine',material_weight_kg_m2=70);self.assertEqual(r['rules']['material_weight_kg_m2'],70);self.assertNotIn('material_weight_kg_m2',self.fields(r))
     def test_equalization_avoids_small_end_strip(self):
         r=self.run_plan(width_mm=2500);self.assertEqual(r['layout']['columns'],2);self.assertEqual(r['layout']['panel_width_mm'],1250)
     def test_joint_coverage(self):
