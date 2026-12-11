@@ -31,8 +31,8 @@ def build_survey(raw, detail_package):
     seen = OrderedDict()
     for d in detail_package['details']:
         w = walls[d['wall_id']]
-        px, py = d['point_mm']
-        local = (px - offsets[w['id']], py)
+        pt = d.get('point_mm')   # wall-level details (wall.details) carry no location: shown at the wall centre
+        local = (pt[0] - offsets[w['id']], pt[1]) if pt else (w['width'] / 2, w['height'] / 2)
         for f in d['missing']:
             if '.' not in f or not f.endswith('_mm'):
                 continue
@@ -57,17 +57,19 @@ def build_survey(raw, detail_package):
     return dict(items=items, note=NOTE, status='SURVEY_REQUIRED')
 
 
-def annotate_survey(doc, survey, raw):
+def annotate_survey(doc, survey, raw, package=None):
     if 'GR-SURVEY' not in doc.layers:
         doc.layers.add('GR-SURVEY', color=6)
     at = {'layer': 'GR-SURVEY'}
     for w in sorted(raw['walls'], key=lambda w: w['elevation']):
         lay = doc.layouts.new(f"SV-{w['elevation']}")
         lay.page_setup(size=(420, 297), margins=(10, 10, 10, 10))
+        from project_details import _a3_title_block
+        _a3_title_block(lay, package or {}, f"SITE SURVEY - ELEVATION {w['elevation']}", 'NTS')
         lay.add_text(f"SITE SURVEY - ELEVATION {w['elevation']} ({w['id']})", height=5, dxfattribs={'insert': (0, 268)})
-        lay.add_text(NOTE, height=2.6, dxfattribs={**at, 'insert': (0, 261)})
+        lay.add_text(NOTE, height=2.5, dxfattribs={**at, 'insert': (0, 261)})
         lay.add_text('Measure every ? and return the value with unit, source and who measured it. '
-                     'Offsets referenced to the wall lower-left corner.', height=2.2, dxfattribs={'insert': (0, 255)})
+                     'Offsets referenced to the wall lower-left corner.', height=2.5, dxfattribs={'insert': (0, 255)})
         W, H = w['width'], w['height']
         s = min(240 / W, 185 / H)
         ox, oy = 8, 55
@@ -78,20 +80,24 @@ def annotate_survey(doc, survey, raw):
                                 P((o['x'] + o['width'], o['y'] + o['height'])), P((o['x'], o['y'] + o['height']))],
                                close=True, dxfattribs={'color': 8})
         mine = [i for i in survey['items'] if i['wall_id'] == w['id']]
-        stack = {}
+        placed = []   # marker boxes (x0, x1, y0, y1): markers at one point fan out until clear
         for it in mine:
-            x, y = P(it['at_mm'])
-            k = (round(x, 1), round(y, 1))
-            n = stack.get(k, 0)
-            stack[k] = n + 1
-            x, y = x + (n % 4) * 7, y + (n // 4) * 7
+            x0, y0 = P(it['at_mm'])
+            label = f"?{it['no']}"
+            w_box = 3 + len(label) * 1.8 * 0.9 + 1
+            for n in range(64):
+                x, y = x0 + (n % 4) * 12, y0 - (n // 4) * 6.5
+                box = (x - 2.8, x + w_box, y - 2.8, y + 2.9)
+                if not any(b[0] < box[1] and box[0] < b[1] and b[2] < box[3] and box[2] < b[3] for b in placed):
+                    break
+            placed.append(box)
             lay.add_circle((x, y), 2.6, dxfattribs=at)
-            lay.add_text(f"?{it['no']}", height=2, dxfattribs={**at, 'insert': (x + 3, y + 1)})
-        lay.add_text('NO.  ITEM TO MEASURE', height=2.6, dxfattribs={'insert': (262, 245)})
+            lay.add_text(f"?{it['no']}", height=1.8, dxfattribs={**at, 'insert': (x + 3, y + 1)})
+        lay.add_text('NO.  ITEM TO MEASURE', height=2.5, dxfattribs={'insert': (262, 245)})
         y = 238
         for it in mine:
             if y < 12:
-                lay.add_text('... more in site_survey.items', height=2, dxfattribs={**at, 'insert': (262, y)})
+                lay.add_text('... more in site_survey.items', height=1.8, dxfattribs={**at, 'insert': (262, y)})
                 break
-            lay.add_mtext(f"?{it['no']}  {it['item']}", dxfattribs={'insert': (262, y), 'char_height': 1.9, 'width': 136})
+            lay.add_mtext(f"?{it['no']}  {it['item']}", dxfattribs={'insert': (262, y), 'char_height': 1.8, 'width': 136})
             y -= 4.2 if len(it['item']) < 62 else 7.6

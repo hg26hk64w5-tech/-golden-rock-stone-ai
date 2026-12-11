@@ -1,0 +1,199 @@
+{
+  "name": "DQ",
+  "description": "House style of the approved shop drawing DQ-26-801 (Eng. Khalil, Villa D139), measured from its DXF (sheet 1-10) in paper mm on A3. Text heights snapped to the ISO lettering series.",
+  "paper": [
+    420,
+    297
+  ],
+  "frames": [
+    [
+      5,
+      5,
+      415,
+      291.7
+    ],
+    [
+      6,
+      6,
+      414,
+      290.7
+    ]
+  ],
+  "drawing_area": [
+    8,
+    42,
+    412,
+    288
+  ],
+  "strip": {
+    "y0": 6,
+    "y1": 40,
+    "label_line_y": 35,
+    "cells": {
+      "logo": [
+        6,
+        71.1
+      ],
+      "company": [
+        71.1,
+        135.3
+      ],
+      "project": [
+        135.3,
+        204.2
+      ],
+      "client": [
+        204.2,
+        267.2
+      ],
+      "title": [
+        267.2,
+        331.0
+      ],
+      "sheet": [
+        331.0,
+        372.5
+      ],
+      "rev": [
+        372.5,
+        414.0
+      ]
+    },
+    "project_split": [
+      18.7,
+      23.7
+    ],
+    "number_split": [
+      18.0,
+      23.0
+    ],
+    "label_h": 1.8,
+    "value_h": [
+      3.5,
+      2.5,
+      1.8
+    ],
+    "company_h": 7.0,
+    "company_detail_h": 1.8,
+    "labels": {
+      "project": "PROJECT TITLE:",
+      "location": "LOCATION:",
+      "client": "CLIENT :",
+      "title": "SHEET TITLE :",
+      "sheet": "SHEET NO.:",
+      "rev": "Rev.:",
+      "date": "Date:",
+      "project_no": "Project no.:"
+    }
+  },
+  "sheet_titles": {
+    "HL-01": [
+      "Wall Finish",
+      "Highlighted",
+      "Front & Rear Elevations"
+    ],
+    "HL-02": [
+      "Wall Finish",
+      "Highlighted",
+      "Right & Left Elevations"
+    ],
+    "PL": [
+      "Wall Finish",
+      "PARTS LAYOUT"
+    ],
+    "DT": [
+      "Wall Finish",
+      "U Channel System",
+      "Section Details"
+    ],
+    "FX": [
+      "Wall Finish",
+      "Fixing Components"
+    ],
+    "NT": [
+      "Wall Finish",
+      "General Notes"
+    ],
+    "CL": [
+      "Wall Finish",
+      "Face Panel Schedule"
+    ],
+    "SN": [
+      "Wall Finish",
+      "Stone Numbering"
+    ],
+    "RFI": [
+      "Wall Finish",
+      "Missing Data (RFI)"
+    ],
+    "FL": [
+      "Wall Finish",
+      "FIXING LAYOUT"
+    ],
+    "HL": [
+      "Wall Finish",
+      "Highlighted",
+      "Elevations"
+    ],
+    "QT": [
+      "Wall Finish",
+      "Quantities"
+    ]
+  },
+  "order": [
+    "HL",
+    "PL",
+    "FL",
+    "DT",
+    "FX",
+    "NT",
+    "CL",
+    "SN",
+    "RFI"
+  ],
+  "elevation_pairs": [
+    [
+      "HL-01",
+      [
+        "A",
+        "B"
+      ],
+      [
+        "FRONT ELEVATION",
+        "REAR ELEVATION"
+      ]
+    ],
+    [
+      "HL-02",
+      [
+        "D",
+        "C"
+      ],
+      [
+        "RIGHT ELEVATION",
+        "LEFT ELEVATION"
+      ]
+    ]
+  ],
+  "highlight_colors": [
+    30,
+    8,
+    52,
+    33
+  ],
+  "parts": {
+    "label": "PART {n}",
+    "area": "{area:.1f}  SQM",
+    "label_h": 3.5,
+    "chain_offset": 7,
+    "overall_offset": 13
+  },
+  "dt_bands": {
+    "y": [
+      145,
+      33
+    ],
+    "h": 110,
+    "cell_h": 83
+  }
+}

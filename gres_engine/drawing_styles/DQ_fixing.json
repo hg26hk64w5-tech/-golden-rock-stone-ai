@@ -1,0 +1,18 @@
+{
+  "name": "DQ U-channel fixing layout",
+  "source": "Learned from DQ-26-801 sheets 1-12..1-15 (Eng. Khalil, Villa D139) - measured, see projects/D139_reference_review.md",
+  "channel_width_mm": 40,
+  "edge_offset_mm": 200,
+  "single_channel_below_width_mm": 540,
+  "bottom_overhang_mm": 100,
+  "top_overhang_mm": 100,
+  "fixings": "one spring-nut clip on every channel at every horizontal joint, on the channel centre line (mirrored symbols = clip orientation, not a second clip)",
+  "fixings_per_point": 1,
+  "min_segment_mm": 100,
+  "evidence": {
+    "two_channels_200_from_edges": "96 -> 20/76, 99.5 -> 20/79.5, 103.5 -> 20/83.5, 122.5 -> 20/102.5 cm (sheets 1-12, 1-15)",
+    "single_centre_channel": "41 -> 20.5, 43 -> 21.5, 53 -> 26.5 cm (sheets 1-14, 1-15); 55 cm panels carry two",
+    "fixings_on_joints": "one symbol per point on every sheet (1 313 symbols); mirrored symbols give the orientation (PART 6 mirrors PART 5, PART 1 is half / half): 0 mm from a horizontal joint and from the channel centre",
+    "overhang": "1-15: channels 100 mm past top and bottom; parapet parts stop 220-240 mm below the top (under the coping), 90 mm past the bottom"
+  }
+}

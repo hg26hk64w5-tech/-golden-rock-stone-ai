@@ -74,9 +74,12 @@ def add_section_rfis(register, detail_package):
         if detail['status'] == 'RFI_REQUIRED' and detail['side'] in ('WALL_BASE', 'WALL_CROWN', 'TYPICAL_VERTICAL', 'TYPICAL_HORIZONTAL', 'MOVEMENT_JOINT', 'EDGE_FIXING', 'FIRE_STOP', 'SYSTEM_JUNCTION'):
             register['wall_rfis'].append(dict(detail_id=detail['id'], wall_id=detail['wall_id'],
                 side=detail['side'], missing=list(detail['missing'])))
-        elif detail['status'] == 'RFI_REQUIRED' and detail['side'] == 'WALL_CORNER':
+        elif detail['status'] == 'RFI_REQUIRED' and detail['side'] in ('WALL_CORNER', 'INTERNAL_CORNER'):
             register['corner_rfis'].append(dict(detail_id=detail['id'], wall_id=detail['wall_id'],
                 corner_id=detail['opening_id'], missing=list(detail['missing'])))
+        elif detail['status'] == 'RFI_REQUIRED' and (detail['wall_id'], detail['opening_id']) not in records_by_opening:
+            register['wall_rfis'].append(dict(detail_id=detail['id'], wall_id=detail['wall_id'],   # wall-level details
+                side=detail['side'], missing=list(detail['missing'])))
         elif detail['status'] == 'RFI_REQUIRED':
             record = records_by_opening[detail['wall_id'], detail['opening_id']]
             record['section_rfis'].append(dict(
@@ -85,7 +88,7 @@ def add_section_rfis(register, detail_package):
     register['section_rfi_count'] = sum(len(r['section_rfis']) for r in records) + len(register['corner_rfis']) + len(register['wall_rfis'])
 
 
-def annotate(doc, register):
+def annotate(doc, register, info=None):
     """Actual opening positions in model space; paginated English RFI schedule in paper space."""
     if 'GR-RFI-MISSING' not in doc.layers:
         doc.layers.add('GR-RFI-MISSING', color=6)
@@ -97,12 +100,15 @@ def annotate(doc, register):
         m.add_circle((x,y),65,dxfattribs=layer)
         m.add_line((x+65,y),(x+180,y+180),dxfattribs=layer)
         m.add_text(r['id'],dxfattribs={**layer,'height':28,'insert':(x+180,y+180)})
-    for page,start in enumerate(range(0,len(pending),12),1):
+    # 11 rows per A3 page keep the list clear of the title block (bottom right, ISO 7200)
+    from project_details import _a3_title_block
+    for page,start in enumerate(range(0,len(pending),11),1):
         layout=doc.layouts.new(f'RFI-{page:02d}')
         layout.page_setup(size=(420,297),margins=(10,10,10,10))
+        _a3_title_block(layout,{'sheet_info':info or {}},'MISSING COORDINATION DATA (RFI)','-')
         layout.add_text('DRAFT - MISSING COORDINATION DATA',dxfattribs={**layer,'height':5,'insert':(10,265)})
-        for row,r in enumerate(pending[start:start+12]):
+        for row,r in enumerate(pending[start:start+11]):
             y=248-row*19
             label=f"{r['id']} | {r['wall_id']} / {r['opening_id']} | {r['kind']}"
             layout.add_mtext(label,dxfattribs={**layer,'char_height':2.5,'width':380,'insert':(10,y)})
-            layout.add_mtext('Required: '+', '.join(r['missing']),dxfattribs={**layer,'char_height':2.1,'width':380,'insert':(10,y-10)})
+            layout.add_mtext('Required: '+', '.join(r['missing']),dxfattribs={**layer,'char_height':2.5,'width':380,'insert':(10,y-10)})

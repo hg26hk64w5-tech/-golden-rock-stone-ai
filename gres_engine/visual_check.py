@@ -115,8 +115,8 @@ def check_sheets(doc, detail_package=None):
     cells = {}
     for d in (detail_package or {}).get('details', []):
         if 'sheet' in d:
-            y = 130 - (d['view'] - 1) * 129    # same cell layout as project_details.annotate_package
-            cells.setdefault(d['sheet'], {})[d['id']] = ((0, y, 400, y + 125), (0, y, 296, y + 125))
+            x, y, w, h = d.get('cell') or (0, 130 - (d['view'] - 1) * 129, 400, 125)   # annotate_package records it
+            cells.setdefault(d['sheet'], {})[d['id']] = ((x, y, x + w, y + h), (x, y, x + 296, y + h))
     findings, sheets = [], []
     for layout in doc.layouts:
         if layout.name.startswith(SHEET_PREFIXES):

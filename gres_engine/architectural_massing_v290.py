@@ -4,7 +4,7 @@ Verified project facade geometry controls. Reference benchmark patterns never be
 from __future__ import annotations
 from typing import Dict,Any,List,Tuple
 import math
-from consultant_visual_engine_v280 import build_visual_release, _rect, _line, _txt, _base, _dim_h, _dim_v, _callout, _details, _notes, _setting_plan
+from consultant_visual_engine_v280 import A1, build_visual_release, _rect, _line, _txt, _base, _dim_h, _dim_v, _callout, _details, _notes, _setting_plan
 
 
 def _poly_bbox(poly):
@@ -101,7 +101,7 @@ def _panelize(f,max_w,max_h,kerf_mm=0.0,edge_trim_mm=0.0):
             pid+=1; panels.append({'id':f"{f['id']}-P{pid:03d}",'bbox_mm':stone,'net_area_mm2':area-cut,'authority':'VERIFIED_PROJECT_GEOMETRY'})
     return {'x_datums_mm':xs,'y_datums_mm':ys,'panels':panels}
 
-def build_architectural_release(project:Dict[str,Any],system='U_CHANNEL'):
+def build_architectural_release(project:Dict[str,Any],system='U_CHANNEL',require_abcd=True):
     pkg=build_visual_release(project,system); facades=_normalize_facades(project); blockers=list(pkg.get('blockers',[])); models=[]
     max_h=float(project.get('panel_max_height_mm',700)); max_w=float(project.get('available_slab_width_mm',1600))
     kerf_mm=float(project.get('kerf_mm',0.0)); edge_trim_mm=float(project.get('edge_trim_mm',0.0))
@@ -112,10 +112,10 @@ def build_architectural_release(project:Dict[str,Any],system='U_CHANNEL'):
     for f in facades:
         blockers += _validate_facade(f); model=_panelize(f,max_w,max_h,kerf_mm,edge_trim_mm); models.append({'facade':f,'panelization':model})
     required={'A','B','C','D'}; ids={str(x['facade'].get('id')) for x in models}
-    if ids!=required: blockers.append('FOUR_VERIFIED_FACADES_A_B_C_D_REQUIRED')
+    if require_abcd and ids!=required: blockers.append('FOUR_VERIFIED_FACADES_A_B_C_D_REQUIRED')
     pkg['schema']='GR-SHOPDRAWING/9.1'; pkg['engine']='2.91-GUARDED-MODELSPACE'; pkg['facade_models']=models; pkg['blockers']=sorted(set(blockers))
     pkg['joint_allowances']={'kerf_mm':kerf_mm,'edge_trim_mm':edge_trim_mm}
-    pkg['architectural_qa']={'four_facades':ids==required,'all_facades_verified':all(m['facade'].get('verified') for m in models),'architecture_edges_drive_panel_datums':True,'openings_drive_panel_datums':True,'massing_not_copied_from_l117':True,'no_pdf_scaling':True,'manufacturing_excluded':True,'exact_l117_redraw_claim':False}
+    pkg['architectural_qa']={'four_facades':ids==required or not require_abcd,'all_facades_verified':all(m['facade'].get('verified') for m in models),'architecture_edges_drive_panel_datums':True,'openings_drive_panel_datums':True,'massing_not_copied_from_l117':True,'no_pdf_scaling':True,'manufacturing_excluded':True,'exact_l117_redraw_claim':False}
     qa_ok=all(v for k,v in pkg['architectural_qa'].items() if k!='exact_l117_redraw_claim')
     pkg['status']='VISUAL_REVIEW_REQUIRED' if not pkg['blockers'] and qa_ok else 'RFI_REQUIRED'
     return pkg
@@ -126,9 +126,68 @@ def _fit_poly(poly,x,y,w,h):
 def _poly(sp,poly,sc,ox,oy,layer):
     return sp.add_lwpolyline([(ox+x*sc,oy+y*sc) for x,y in poly],close=True,dxfattribs={'layer':layer})
 
+def _standard_fit(poly,x,y,w,h):
+    """Largest standard scale (ISO 5455) at which the view fits its box, centred in the box."""
+    from drafting_standards import choose_scale
+    fit,_,_=_fit_poly(poly,x,y,w,h); n=choose_scale(fit); sc=1/n
+    x0,y0,x1,y1=_poly_bbox(poly); return n,sc,x+(w-(x1-x0)*sc)/2-x0*sc,y+(h-(y1-y0)*sc)/2-y0*sc
+
+def _datums(edges,lo,hi,tol=25.0):
+    """Joint centre lines: panel edges closer than tol (a joint) merge into one datum; the
+    facade edges are datums too. Model mm."""
+    pts=sorted([lo,hi]+[e for e in edges if lo-1e-6<=e<=hi+1e-6]);groups=[[pts[0]]]
+    for v in pts[1:]:
+        if v-groups[-1][-1]<=tol:groups[-1].append(v)
+        else:groups.append([v])
+    out=[]
+    for g in groups:
+        out.append(lo if lo in g else hi if hi in g else sum(g)/len(g))
+    return out
+
+
+def _chain(sp,datums,sc,origin,fixed,off,vertical=False,h=1.8,texts=None):
+    """Chain dimension through every datum (sheet mm). Values in the drawing unit (cm). A value
+    that does not fit its segment goes up one text row, alternating, so values never collide."""
+    from drafting_standards import fmt_length
+    from ezdxf.enums import TextEntityAlignment
+    P=lambda v:origin+v*sc;line=fixed+off;bump=0
+    a,b=P(datums[0]),P(datums[-1])
+    if vertical:_line(sp,(line,a),(line,b),'GR-DIMS')
+    else:_line(sp,(a,line),(b,line),'GR-DIMS')
+    for v in datums:
+        q=P(v)
+        if vertical:_line(sp,(fixed,q),(line,q),'GR-DIM-EXT');_line(sp,(line-1.2,q-1.2),(line+1.2,q+1.2),'GR-DIMS')
+        else:_line(sp,(q,fixed),(q,line),'GR-DIM-EXT');_line(sp,(q-1.2,line-1.2),(q+1.2,line+1.2),'GR-DIMS')
+    for u,v in zip(datums,datums[1:]):
+        txt=texts[datums.index(u)] if texts else fmt_length(v-u);seg=(v-u)*sc;w=len(txt)*h*1.05
+        bump=0 if w<=seg-1 else (1 if bump!=1 else 2)
+        mid=P((u+v)/2);gap=.8+bump*(h+1)
+        sign=-1 if (vertical and off<0) else 1
+        t=sp.add_text(txt,height=h,dxfattribs={'layer':'GR-DIMS','rotation':90 if vertical else 0})
+        if vertical:t.set_placement((line-gap if off<0 else line+gap+h,mid),align=TextEntityAlignment.BOTTOM_CENTER)
+        else:t.set_placement((mid,line+gap if off>0 else line-gap-h),align=TextEntityAlignment.BOTTOM_CENTER)
+
+
+def _legend(sp,pkg,x=28,top=576):
+    """Material legend on the elevation sheets (code + description, per project)."""
+    items=pkg.get('materials_legend') or []
+    if not items:return
+    rows=['LEGEND']+[f"{m.get('code','-')}  -  {m.get('description') or '-'}" for m in items[:4]]
+    w=max(len(r) for r in rows)*2.5*1.05+6;hh=6
+    _rect(sp,x,top-hh*len(rows),x+w,top,'GR-VIEW')
+    for i,r in enumerate(rows):
+        _txt(sp,r,(x+3,top-hh*(i+1)+1.8),2.5,'GR-TITLE' if i==0 else 'GR-TEXT')
+        if i:_line(sp,(x,top-hh*i),(x+w,top-hh*i),'GR-VIEW')
+
+
 def _elevation_arch(sp,pkg,model,box,title):
-    f=model['facade']; pan=model['panelization']; poly=f['outline']; x,y,w,h=box; sc,ox,oy=_fit_poly(poly,x+28,y+18,w-42,h-42)
-    _rect(sp,x,y,x+w,y+h,'GR-VIEW'); _txt(sp,title,(x+4,y+h-8),3.1,'GR-TITLE'); _poly(sp,poly,sc,ox,oy,'GR-STONE')
+    from drafting_standards import scale_label, format_level
+    f=model['facade']; pan=model['panelization']; poly=f['outline']; x,y,w,h=box; n,sc,ox,oy=_standard_fit(poly,x+28,y+18,w-42,h-42)
+    face=sum((p['bbox_mm'][2]-p['bbox_mm'][0])*(p['bbox_mm'][3]-p['bbox_mm'][1]) for p in pan['panels'])/1e6
+    code=pkg.get('material',{}).get('name') or '-'
+    _rect(sp,x,y,x+w,y+h,'GR-VIEW'); _txt(sp,f'{title} - {scale_label(n)} - {code} - STONE FACE {face:.2f} SQM',(x+4,y+h-8),3.5,'GR-TITLE'); _poly(sp,poly,sc,ox,oy,'GR-STONE')
+    # where this elevation sits on its sheet, so detail callouts can be placed on it later
+    pkg.setdefault('view_transforms',{})[f['id']]=dict(sheet=sp.name,scale_n=n,sc=sc,ox=ox,oy=oy)
     # architectural features first
     for ft in f.get('features',[]):
         b=ft.get('bbox'); typ=ft.get('type','FEATURE')
@@ -138,18 +197,31 @@ def _elevation_arch(sp,pkg,model,box,title):
             _callout(sp,(ox+b[2]*sc,oy+b[3]*sc),typ.replace('_',' '),12,8)
     for o in f.get('openings',[]):
         x1=ox+o['x']*sc; y1=oy+o['y']*sc; x2=ox+(o['x']+o['width'])*sc; y2=oy+(o['y']+o['height'])*sc
-        _rect(sp,x1,y1,x2,y2,'GR-OPENING'); _callout(sp,(x2,y2),f"{o.get('id','OPENING')} / JAMB-HEAD-SILL",14,8)
+        _rect(sp,x1,y1,x2,y2,'GR-OPENING')
+        # opening label inside the (empty) opening, so it never sits on panel IDs
+        lbl=f"{o.get('id','OPENING')} / JAMB-HEAD-SILL"; tw=len(lbl)*1.8*1.05
+        if tw<=(x2-x1)*.95: _txt(sp,lbl,((x1+x2)/2-tw/2,(y1+y2)/2),1.8,'GR-CALLOUT')
+        else: _txt(sp,o.get('id','OPENING'),(x1+1,(y1+y2)/2),1.8,'GR-CALLOUT')
     # panel cells clipped by centroid-to-outline; datums align to architecture/openings
     visible=pan['panels']; step=max(1,math.ceil(len(visible)/52))
     for p in visible:
         a=p['bbox_mm']; _rect(sp,ox+a[0]*sc,oy+a[1]*sc,ox+a[2]*sc,oy+a[3]*sc,'GR-JOINT')
-    for p in visible[::step]:
-        a=p['bbox_mm']; _txt(sp,p['id'],(ox+(a[0]+a[2])*.5*sc-3,oy+(a[1]+a[3])*.5*sc),1.15,'GR-PANEL-ID')
-    x0,y0,x1,y1=_poly_bbox(poly); _dim_h(sp,ox+x0*sc,ox+x1*sc,oy+y0*sc,-12,f'{x1-x0:.0f}'); _dim_v(sp,ox+x0*sc,oy+y0*sc,oy+y1*sc,-14,f'{y1-y0:.0f}')
+    # panel IDs at 1.8 mm only where they fit inside the panel on paper; else refer to the schedule
+    fits=lambda a,t:len(t)*1.8*1.05<=(a[2]-a[0])*sc*.9 and 1.8*1.5<=(a[3]-a[1])*sc
+    shown=[p for p in visible[::step] if fits(p['bbox_mm'],p['id'])]
+    for p in shown:
+        a=p['bbox_mm']; _txt(sp,p['id'],(ox+(a[0]+a[2])*.5*sc-len(p['id'])*1.8*1.05/2,oy+(a[1]+a[3])*.5*sc-.9),1.8,'GR-PANEL-ID')
+    if len(shown)<len(visible[::step]):_txt(sp,'PANEL IDS: SEE MODEL SPACE AND STONE NUMBERING SHEETS (SN)',(x+4,y+6),1.8,'GR-NOTE')
+    from drafting_standards import fmt_length
+    x0,y0,x1,y1=_poly_bbox(poly); _dim_h(sp,ox+x0*sc,ox+x1*sc,oy+y0*sc,-12,fmt_length(x1-x0)); _dim_v(sp,ox+x0*sc,oy+y0*sc,oy+y1*sc,-14,fmt_length(y1-y0))
+    # every panel joint dimensioned (cm), as the fabrication / parts layout needs it
+    pp=[p['bbox_mm'] for p in pan['panels']]
+    _chain(sp,_datums([e for a in pp for e in (a[0],a[2])],x0,x1),sc,ox,oy+y1*sc,7)
+    _chain(sp,_datums([e for a in pp for e in (a[1],a[3])],y0,y1),sc,oy,ox+x0*sc,-7,vertical=True)
     for lv in pkg['levels']:
         yy=lv.get('y_mm')
         if yy is not None and y0<=yy<=y1:
-            py=oy+yy*sc; _line(sp,(ox+x0*sc-12,py),(ox+x1*sc,py),'GR-LEVEL'); _txt(sp,f"{lv.get('name')} {lv.get('value_m'):+.3f}",(ox+x0*sc-26,py+2),1.5,'GR-LEVEL')
+            py=oy+yy*sc; _line(sp,(ox+x0*sc-12,py),(ox+x1*sc,py),'GR-LEVEL'); _txt(sp,f"{lv.get('name')} {format_level(lv.get('value_m'))}",(ox+x0*sc-26,py+2),1.8,'GR-LEVEL')
 
 def export_architectural_dxf(pkg,path):
     import ezdxf
@@ -172,10 +244,10 @@ def export_architectural_dxf(pkg,path):
         cursor += (x1-x0)+2000
     models={x['facade']['id']:x for x in pkg['facade_models']}
     for s in pkg['sheet_contract']:
-        lay=doc.layouts.new(s['sheet_no']); _base(lay,pkg,s)
+        lay=doc.layouts.new(s['sheet_no']); lay.page_setup(size=A1,margins=(0,0,0,0)); _base(lay,pkg,s)
         if s['sheet_no']=='SD-01': _setting_plan(lay,pkg)
-        elif s['sheet_no']=='SD-02': _elevation_arch(lay,pkg,models['A'],(28,310,630,235),'FRONT ELEVATION - A'); _elevation_arch(lay,pkg,models['B'],(28,42,630,235),'REAR ELEVATION - B')
-        elif s['sheet_no']=='SD-03': _elevation_arch(lay,pkg,models['C'],(28,310,630,235),'LEFT ELEVATION - C'); _elevation_arch(lay,pkg,models['D'],(28,42,630,235),'RIGHT ELEVATION - D')
+        elif s['sheet_no']=='SD-02': _legend(lay,pkg); [_elevation_arch(lay,pkg,models[k],b,t) for k,b,t in (('A',(28,310,630,235),'FRONT ELEVATION - A'),('B',(28,42,630,235),'REAR ELEVATION - B')) if k in models]
+        elif s['sheet_no']=='SD-03': _legend(lay,pkg); [_elevation_arch(lay,pkg,models[k],b,t) for k,b,t in (('C',(28,310,630,235),'LEFT ELEVATION - C'),('D',(28,42,630,235),'RIGHT ELEVATION - D')) if k in models]
         elif s['sheet_no']=='SD-04': _details(lay,pkg)
         elif s['sheet_no']=='SD-05': _notes(lay,pkg)
     doc.saveas(path); return path

@@ -9,7 +9,12 @@ Each test seen failing first.
 """
 import unittest
 
-from test_corner_detail import corner_fixture, corners, datum, run
+from test_corner_detail import corner_fixture, datum, run
+
+
+def corners(r):
+    # internal corners are their own detail type (INTERNAL_CORNER) since the method database merge
+    return [d for d in r['detail_package']['details'] if d['side'] == 'INTERNAL_CORNER']
 
 
 def internal(joint='BUTT_JOINT', insulation=None, **over):
@@ -36,7 +41,7 @@ class InternalCorner(unittest.TestCase):
         self.assertEqual(hatch.count('GR-SECTION-CHANNEL'), 2)
         self.assertIn('GR-SECTION-INSULATION', hatch)
         texts = [t.dxf.text for t in b.query('TEXT')]
-        self.assertIn('SECTION: TYPICAL INTERNAL WALL CORNER DETAIL', texts)
+        self.assertIn('SECTION: TYPICAL INTERNAL CORNER DETAIL', texts)
         self.assertIn('CORNER JOINT: BUTT JOINT 10 MM, THIS WALL RUNS THROUGH', texts)
         self.assertIn('SEALANT: PROJECT SPEC REQUIRED', texts)
         m = [round(x.get_measurement(), 2) for x in b.query('DIMENSION')]

@@ -87,7 +87,10 @@ class CoordinationTests(unittest.TestCase):
         raw=fixture();register=build_register(raw)
         register['records']=[dict(register['records'][0],id=f'RFI-{i:012d}',wall_id='W'*160,opening_id='O'*160) for i in range(25)]
         doc=ezdxf.new();annotate(doc,register)
-        self.assertEqual([len(doc.layouts.get(f'RFI-{i:02d}').query('MTEXT')) for i in range(1,4)],[24,24,2])
+        # 11 records (2 MTEXT each) per A3 page, leaving the bottom-right title block clear
+        counts=[len(doc.layouts.get(f'RFI-{i:02d}').query('MTEXT')) for i in range(1,4)]
+        self.assertEqual(counts,[22,22,6])
+        self.assertEqual(sum(counts)//2,25)  # no record lost
         self.assertEqual(len(doc.modelspace().query('CIRCLE')),25)
         for i in range(1,4):
             self.assertTrue(all(e.dxf.width==380 for e in doc.layouts.get(f'RFI-{i:02d}').query('MTEXT')))

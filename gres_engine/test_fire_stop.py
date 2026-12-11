@@ -58,7 +58,7 @@ class FireStop(unittest.TestCase):
         self.assertIn('GR-SECTION-CLOSURE', hatch)
         self.assertIn('GR-SECTION-SLAB', hatch)
         texts = [t.dxf.text for t in b.query('TEXT')]
-        self.assertIn('SECTION: TYPICAL FIRE STOP AT SLAB EDGE', texts)
+        self.assertIn('SECTION: TYPICAL FIRE STOP AT SLAB', texts)
         self.assertIn('FIRE STOP: ROCKWOOL FIRE STOP PER SPEC', texts)
         self.assertIn('CLOSURE 1.5 MM: GALVANISED STEEL CLOSURE', texts)
         self.assertIn('FIRE SEALANT: FIRE SEALANT PER SPEC', texts)

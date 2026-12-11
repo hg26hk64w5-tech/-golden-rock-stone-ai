@@ -11,7 +11,21 @@ from consultant_release_v270 import build_complete_release
 A1=(841.0,594.0); TB_X=690.0
 
 def _txt(sp,text,p,h=2.5,layer='GR-TEXT',rot=0):
-    e=sp.add_text(str(text),height=h,dxfattribs={'layer':layer,'rotation':rot}); e.set_placement(p); return e
+    # lettering at the standard sizes (ISO 3098 series, min 1.8 mm on paper; drafting_standards)
+    from drafting_standards import snap_text_height
+    e=sp.add_text(str(text),height=snap_text_height(h),dxfattribs={'layer':layer,'rotation':rot}); e.set_placement(p); return e
+
+
+def _fit_line(sp,text,x,y,width,heights=(2.5,1.8),layer='GR-TEXT'):
+    """One line of title-block text: the largest standard height that fits the cell width
+    (AutoCAD txt font ~1.05 x height per character); longer text wraps to a second line."""
+    text=str(text)
+    for h in heights:
+        if len(text)*h*1.05<=width:
+            return [_txt(sp,text,(x,y),h,layer)]
+    h=heights[-1];n=max(1,int(width/(h*1.05)));cut=text.rfind(' ',0,n)
+    cut=cut if cut>0 else n
+    return [_txt(sp,text[:cut],(x,y),h,layer),_txt(sp,text[cut:].strip()[:n],(x,y-h*1.6),h,layer)]
 
 def _line(sp,a,b,layer='GR-DETAIL'):
     return sp.add_line(a,b,dxfattribs={'layer':layer})
@@ -20,15 +34,30 @@ def _rect(sp,x1,y1,x2,y2,layer='GR-BORDER'):
     return sp.add_lwpolyline([(x1,y1),(x2,y1),(x2,y2),(x1,y2)],close=True,dxfattribs={'layer':layer})
 
 def _base(sp,pkg,s):
+    """A1 frame + title block with the ISO 7200 data fields. Unknown values print as '-'."""
+    from drafting_standards import title_block_fields
     _rect(sp,10,10,831,584); _rect(sp,15,15,826,579); _line(sp,(TB_X,15),(TB_X,579),'GR-BORDER')
-    # compact consultant title block; more drawing area, less dead space
-    rows=[(46,'GOLDEN ROCK MARBLE'),(28,pkg['project_identity'].get('project_name') or ''),(34,s['title']),(22,f"REF: {pkg['project_identity'].get('drawing_ref') or ''}"),(22,f"REV: {pkg['project_identity'].get('revision') or ''}"),(22,f"SCALE: {s['scale']}"),(38,'KEY PLAN'),(112,'GENERAL NOTES'),(62,'REVISION / STATUS'),(74,'CONSULTANT REVIEW'),(52,s['sheet_no'])]
+    ident=pkg['project_identity']
+    info=pkg.get('sheet_info') or dict(project=ident.get('project_name'),drawing_ref=ident.get('drawing_ref'),
+                                         revision=ident.get('revision'),**pkg.get('issue',{}))
+    f=dict(title_block_fields(info,s['sheet_no'],s['title'],s['scale']))
+    W=826-TB_X-8
+    rows=[(30,f['LEGAL_OWNER'],(3.5,2.5)),(24,'PROJECT: '+f['PROJECT'],(2.5,1.8)),(16,'LOCATION: '+f['LOCATION'],(2.5,1.8)),
+          (16,'CLIENT: '+f['CLIENT'],(2.5,1.8)),(28,f['TITLE'],(3.5,2.5,1.8)),(16,'PROJECT NO: '+f['PROJECT_NO'],(2.5,1.8)),
+          (16,'DWG NO: '+f['DRAWING_NUMBER'],(2.5,1.8)),(16,'REV: '+f['REVISION'],(2.5,1.8)),(16,'DATE: '+f['DATE_OF_ISSUE'],(2.5,1.8)),
+          (16,'STATUS: '+f['STATUS'],(2.5,1.8)),(16,'SCALE: '+f['SCALE'],(2.5,1.8)),(16,'DRAWN: '+f['CREATED_BY'],(2.5,1.8)),
+          (16,'CHECKED: '+f['CHECKED_BY'],(2.5,1.8)),(16,'APPROVED: '+f['APPROVED_BY'],(2.5,1.8)),(16,'TYPE: '+f['DOCUMENT_TYPE'],(2.5,1.8)),
+          (50,'KEY PLAN',(2.5,)),(100,'GENERAL NOTES',(2.5,)),(48,'REVISION / STATUS',(2.5,)),(50,'CONSULTANT REVIEW',(2.5,)),(36,'SHEET NO: '+f['SHEET'],(5.0,3.5))]
     y=579
-    for hh,label in rows:
-        _line(sp,(TB_X,y-hh),(826,y-hh),'GR-BORDER'); _txt(sp,label,(TB_X+4,y-7),2.7 if hh>=34 else 2.2,'GR-TEXT'); y-=hh
-    yy=392
-    for i,n in enumerate(['DO NOT SCALE','USE VERIFIED STATED DIMENSIONS','VERIFY SITE DIMENSIONS BEFORE PRODUCTION','REPORT DRAWING / SPEC / BOQ DISCREPANCIES','FIXING CAPACITY REQUIRES ENGINEERING VERIFICATION'],1):
-        _txt(sp,f'{i}. {n}',(TB_X+4,yy),1.65,'GR-NOTE'); yy-=10
+    for hh,label,heights in rows:
+        _line(sp,(TB_X,y-hh),(826,y-hh),'GR-BORDER')
+        if hh<=36:_fit_line(sp,label,TB_X+4,y-hh/2-heights[0]/2,W,heights)
+        else:_fit_line(sp,label,TB_X+4,y-7,W,heights)
+        if label=='GENERAL NOTES':
+            yy=y-18
+            for i,n in enumerate(['DO NOT SCALE','USE VERIFIED STATED DIMENSIONS','VERIFY SITE DIMENSIONS BEFORE PRODUCTION','REPORT DRAWING / SPEC / BOQ DISCREPANCIES','FIXING CAPACITY REQUIRES ENGINEERING VERIFICATION',__import__('drafting_standards').load()['dimensioning']['unit_note']],1):
+                _fit_line(sp,f'{i}. {n}',TB_X+4,yy,W,(1.8,),'GR-NOTE'); yy-=12
+        y-=hh
 
 def _fit(W,H,x,y,w,h):
     sc=min(w/W,h/H); return sc,x+(w-W*sc)/2,y+(h-H*sc)/2
@@ -110,15 +139,16 @@ def _elevation(sp,pkg,box,title,variant=0):
         if i < max(2,len(intfs)): _callout(sp,a,lbl,14 if i%2==0 else -38,12)
 
 def _setting_plan(sp,pkg):
-    b=pkg['base_engineering']; W=b['wall']['width_mm']; x,y,w=35,270,620; sc=w/W
-    _txt(sp,'STONE SETTING-OUT PLAN',(35,555),4,'GR-TITLE'); _txt(sp,'REFERENCE / COORDINATION VIEW - VERIFIED PROJECT GEOMETRY CONTROLS',(35,545),1.8,'GR-NOTE')
+    from drafting_standards import choose_scale, scale_label
+    b=pkg['base_engineering']; W=b['wall']['width_mm']; x,y,w=35,270,620; n=choose_scale(w/W); sc=1/n
+    _txt(sp,f'STONE SETTING-OUT PLAN - {scale_label(n)}',(35,555),5,'GR-TITLE'); _txt(sp,'REFERENCE / COORDINATION VIEW - VERIFIED PROJECT GEOMETRY CONTROLS',(35,545),1.8,'GR-NOTE')
     # plan band with wall build-up and fixing zone
-    for yy,lay in [(y,'GR-SUBSTRATE'),(y+8,'GR-INSULATION'),(y+18,'GR-STONE')]: _line(sp,(x,yy),(x+w,yy),lay)
+    for yy,lay in [(y,'GR-SUBSTRATE'),(y+8,'GR-INSULATION'),(y+18,'GR-STONE')]: _line(sp,(x,yy),(x+W*sc,yy),lay)
     for xx in b['panel_grid']['x_datums_mm']:
         px=x+xx*sc; _line(sp,(px,y+12),(px,y+24),'GR-JOINT')
     for o in b['openings']:
         px=x+o['x']*sc; pw=o['width']*sc; _rect(sp,px,y-8,px+pw,y+28,'GR-OPENING'); _txt(sp,o.get('id','OPENING'),(px+2,y+32),1.8,'GR-CALLOUT')
-    _dim_h(sp,x,x+w,y,-24,f'{W:.0f}')
+    _dim_h(sp,x,x+W*sc,y,-24,__import__('drafting_standards').fmt_length(W))
     # enlarged system schematic below
     _rect(sp,35,55,655,190,'GR-VIEW'); _txt(sp,f"TYPICAL PLAN BUILD-UP / {pkg['selected_system'].replace('_',' ')}",(42,178),2.7,'GR-TITLE')
     xx=85; layers=[('SUBSTRATE',42,'GR-SUBSTRATE'),('CEMENTITIOUS COATING',6,'GR-WATERPROOF'),('ROCKWOOL 50',24,'GR-INSULATION'),(pkg['selected_system'].replace('_',' '),20,'GR-FIXING'),('STONE 20',10,'GR-STONE')]

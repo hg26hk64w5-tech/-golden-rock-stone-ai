@@ -1,10 +1,29 @@
 # Golden Rock Stone AI v1.7
 
-Status (9 Dec 2026): app 1.7.0 with login/roles (see the v1.7.0 section at the end), plus the
-GRES shop-drawing work listed below. Suite: 167 tests (`python -m unittest discover`) + 167 GRES
-engine tests (`python -m unittest discover -s gres_engine`), all passing. Everything is still a
+Status (11 Dec 2026): app 1.7.0 with login/roles (see the v1.7.0 section at the end), plus the
+GRES shop-drawing work listed below. Tests: `python -m unittest discover` and
+`python -m unittest discover -s gres_engine` (CI runs both and reports the counts). Everything is still a
 coordination draft: no fabrication or ordering release. Known gaps measured against the
 reference videos and supplier set: `WEAKNESSES_REVIEW_AR.md`.
+
+## Merged drawing frameworks (11 Dec 2026)
+
+The detail work below and the drawing-method / drafting-standard / DQ house-style work (v1.7 to
+v2.8 sections further down) now run in one engine:
+
+- Every detail is drawn at a standard scale (ISO 5455) with standard lettering heights; the
+  typical sections, crown and level-based fire stop are SECTION views (1:10 to 1:50), the rest
+  DETAIL views (1:1 to 1:10). Dimensions are written in cm.
+- The method audit (`drawing_methods`) checks every drawn detail, including the details built by
+  `project_details` from their own confirmed-data schemas (`engine_detail_types` in
+  `methods.json`: crown, typical sections, edge fixing, junction, movement joint). Lengths computed
+  only from verified values (the crown's sloped face) are listed as `derived_mm` with their
+  formula in `derived_from`; nothing else may be dimensioned unless it is a verified value.
+- Dimensions whose figures would overlap move out by whole rows; survey markers at one point fan
+  out until clear.
+- Internal corners are their own detail type (`INTERNAL_CORNER`). Two input schemas exist for
+  some details and are routed by their input: `wall.corners` with `BUTT_JOINT` + `running_leg`
+  vs `wall.details` corners; `wall.fire_stops` (level-based) vs `wall.details` kind `FIRE_STOP`.
 
 ## Since 1.7.0 (8 Dec 2026)
 
@@ -97,6 +116,167 @@ reference videos and supplier set: `WEAKNESSES_REVIEW_AR.md`.
 - **Slab cutting plan** (slabs to order, yield, S04 sheet): implemented and tested, parked
   (not enabled in the workflow).
 
+## Fourteen more typical details (v2.8)
+
+`gres_engine/wall_details.py` draws the details a facade package needs beyond openings, base
+and external corners, each from verified data only: internal corner (mitre / butt), coping /
+parapet (fall, overhangs, optional bed and drip), bracket + anchor (concrete or AAC block hatch),
+typical horizontal section (vertical joint, channel distance from the stone edge), typical
+vertical section (horizontal joint, kerfs, clip), fire stop at slab, vertical and horizontal
+movement joints (sealant + backer rod), weep holes, soffit (hung channel, safety fixing),
+column and beam cladding, interface with another finish, drip groove at head, service
+penetration (elevation). External corners also take BUTT and QUIRK MITRE.
+
+Input: `wall['details'] = [{id, kind, x_mm?, y_mm?, <field>: datum ...}]`. Fields, specs and
+the physical conflict rules (bracket short of the channel, clip thicker than the joint, drip
+outside the overhang, weep below the stone ...) are in `drawing_methods/methods.json`
+(datum groups + rule set DETAILS); `drawing_methods.resolve()` decides draw or RFI, and the
+method and drafting audits check every block. Wall-level RFIs go to the coordination register.
+
+## Irregular parts in the engine (v2.7)
+
+A wall can now carry its panels explicitly (`wall['panels'] = {value, verified, source}`):
+irregular parts, return and TOP strips, L-shaped stones. `gres_engine/explicit_parts.py`
+checks them (verified and sourced, inside the part, unique ids, true-shape overlaps; a corner
+square up to 60 mm where two returns cross, or a rounding sliver under 1 mm, is a warning,
+anything else stops the package) and the engine draws, numbers and schedules exactly those
+panels. In the DQ style a package may have any number of walls / parts (HL two per sheet,
+PL / FL per part, SN and QT from the stone schedule; CL dropped). Missing levels and an
+unconfirmed substrate no longer stop a DQ drawing: no level is drawn, and both stay open as
+release blockers (`LEVELS_NOT_PROVIDED`, `SUBSTRATE_NOT_CONFIRMED`, `deferred_rfis`). The
+default style still requires the four facades A-D.
+D139 substrate (client, 2026-12-10): concrete and AAC block, mixed, drawing unaffected. The
+profile's `substrate` fills every wall and its `anchor_rule` goes on NT-01 (wedge anchor in
+concrete, universal frame anchor / facade screw in AAC block, chosen at each fixing on site).
+
+`gres_engine/parts_payload.py` turns the parts read off DQ-26-801 into engine input
+(`projects/D139_payload_DRAFT.json`): PART 1, 2, 3, 5, 6; PART 4 left out (area RFI).
+D139 engine package: 20 sheets, 559 stones, 240.69 of 241.5 m2 stated (-0.33 %),
+511.78 m U-channel, 1 195 clips (PART 5: 153 = the reference).
+
+## RFI register from the review (v2.6)
+
+`gres_engine/rfi_register.py` builds the questions for the reference drawing's author from the
+checks themselves (area mismatch, oversized stones, channel positions vs the learned rule,
+missing bracket / anchor layout, plus document-control notes), each with sheet, evidence and
+impact, draws them on DQ sheets and exports a PDF. D139: 8 RFIs (`projects/D139_RFI_register.json`).
+Correction in this version: mirrored clip symbols are the clip orientation, one clip per point
+(D139: 1 556 clips; PART 5: 153 = the reference).
+
+## Stone schedule and quantities from parts (v2.5)
+
+`gres_engine/parts_schedule.py`: stones from the parts' panels (thin faces are the stone's own
+returns), one mark per identical stone, oversized stones flagged; quantities per part (stated vs
+drawn area, stones, channel metres, clips) with a total. `redraw_dq` now adds the marks on the
+parts sheets, SN stone schedule sheets and a QT quantities sheet. D139 draft: 652 stones /
+106 marks / 638.64 m channel / 1 556 clips.
+
+## Fixing layout learned from the reference (v2.4)
+
+`gres_engine/fixing_layout.py` + `drawing_styles/DQ_fixing.json`: the U-channel rule measured on
+the reference fixing sheets (two channels 200 mm from the panel edges, one centre channel under
+540 mm, each stone with its own return, one clip at every horizontal joint, 100 mm overhang).
+Reproduces 80 of the reference's 89 channels (PART 3/5/6 exactly). FL fixing layout sheets with
+channel positions in cm, channel metres and clip count are drawn in the DQ package and in
+`redraw_dq`; the rest is listed for the engineer in `projects/D139_reference_review.md`.
+
+## Reading a reference shop drawing (v2.3)
+
+`gres_engine/reference_import.py "<drawing>.dxf" out.json` reads the parts sheets of a reference
+shop drawing (A3 frames in model space, panel grid as lines, "PART n" + "<area> SQM"): each part
+becomes panels in mm with the engineer's own dimension rows, checked against the stated area
+(1 % tolerance, else RFI) and against the panel edges. `redraw_dq()` redraws the parts in the DQ
+style with his dimension values. D139: 5 of 6 parts match; PART 4 is an RFI
+(`projects/D139_reference_review.md`). Needs `shapely` (requirements-dev).
+
+## DQ drawing style (v2.2) - drawing like Eng. Khalil
+
+`drawing_style: "DQ"` (set by `projects/D139.json`) makes the engine produce the sheet set of the
+reference shop drawing DQ-26-801, from verified project data. The title strip and frames were
+measured from his DXF (`gres_engine/drawing_styles/DQ.json`); `gres_engine/house_style_dq.py` draws:
+HL highlighted elevations (stone filled per material, legend with swatches, view titles, levels,
+detail callouts in rows outside the facade), PL parts layouts per wall (every joint dimensioned in
+cm, overall dimensions, stone marks, PART n + SQM), NT general notes, and puts the DQ frame and
+strip on the detail, fixing, schedule and RFI sheets. Sheets are numbered 1-1 ... in his order.
+Our rules stay on: standard scales stated, STATUS / SCALE / DRAWN / CHECKED in the strip's logo
+cell, audits must pass. Without a style the default GRES sheet set is produced as before.
+
+## Company house style (v2.1) - from the approved shop drawing DQ-26-801
+
+Learned from Eng. Khalil's Villa D139 shop drawing and the client's decisions (see
+`gres_engine/projects/D139_reference_review.md`): dimensions in cm (levels in m; model stays mm),
+every panel joint dimensioned on the elevations with the stone face area, material legend and
+code on the elevations, client / location / project no. in the title block with the company per
+project, sheets numbered by group (1-1, 1-2 ...) and used by the detail callouts, approved fixing
+components as project data with a fixing schedule sheet (FX-01). Per-project data lives in
+`gres_engine/projects/<code>.json` (D139 = DOUBLE Q); `project_profiles.apply_profile()` fills it
+into a payload without overwriting it. The audit also checks every dimension reads its measured
+length in cm and that no text runs outside the printable area.
+
+## General drafting rules (v2.0)
+
+`gres_engine/drafting_standards/standards.json` holds the rules drafting textbooks teach, from the
+standards they are based on (ISO 128 lines and hatching, ISO 129-1 dimensions, ISO 3098 lettering,
+ISO 5455 scales, ISO 5457/216 sheets, ISO 7200 title block, ISO 7519/4157/4069 construction
+drawings, ISO 13567 layers, ISO 19650 naming). `drafting_standards/__init__.py` applies them on
+every `generate()`:
+
+- line width per layer class (cut stone 0.5, cut substrate/channel 0.35, beyond/by others 0.25, dimensions/leaders 0.18, extension and hatch lines 0.13, border 0.7); viewports never plot; ISO linetypes in mm (GR-CENTER, GR-HIDDEN, GR-PHANTOM); metric units; GR-ISO dimension style.
+- details drawn at a standard scale (1:5, 1:10 ...) chosen to fit, with annotation sized for that scale: labels 2.5 mm, titles 3.5 mm, notes 1.8 mm, dimensions 2.5 mm on paper; the scale is written under the detail and beside it.
+- `audit()` checks every sheet (DT, SD, CL, SN, RFI): lettering sizes, line widths, standard detail scales, title block, content inside the paper. A failure stops publication (`drafting_audit`).
+- elevation sheets are A1 (they were drawn at A1 on an A3 page setup, so text printed at half size); elevations and the setting-out plan are at standard scales with the scale in the view title; panel IDs 1.8 mm where they fit (else see SN sheets); opening labels inside the opening.
+- detail callout bubbles on the SD elevations (view number over DT sheet number, leader to where the detail applies); a detail still waiting for data gets an RFI bubble in the same place.
+- one dimension terminator style in the whole drawing (architectural tick); the audit checks it, and checks that no two texts print on top of each other on any sheet.
+- every sheet has an ISO 7200 title block (owner, project, title, drawing number, revision, date, status, scale, drawn / checked / approved, type); checked and approved stay '-' until a person signs.
+- helpers: `choose_scale`, `text_height`, `format_level`, `grid_labels`, `drawing_number`, `general_notes`.
+
+## Stone episodes of the Chinese facade course (v1.9)
+
+The stone episodes (5-12, 16, 18, 19, 21, 22) of the 28-episode course
+幕墙设计师高效精品课 (bilibili BV1gCSkBZETM) are now 31 more lessons in
+`video_knowledge/videos.json`, cited by episode. `video_knowledge/course.py` turns them into
+checks and calculations: stone material, short-slot and back-bolt anchors, pin limits, anchor
+types, mechanical corners, open-joint rain screen, bolt sets and bimetallic isolation, brackets,
+post-installed anchors, mullion splices, standoff, bottom clearance and fire stops, panel size,
+`parapet_anchor()`, `stone_design_weight_kg_m2()`, `wind_zones()`, `assign_marks()`,
+`cut_length_with_allowance()`, change-order and ordering checks, and a bilingual
+`package_review_form()`. They run inside `DigitalEngineer.review()` on whatever project data is
+present. All figures are Chinese practice (JGJ 102 / JGJ 133): they flag values for the engineer,
+they are never drawn.
+
+## Reference-video knowledge (v1.8)
+
+The lessons taken from the eight reference videos (ventilated facade brackets and anchors,
+mechanical fixing, groove and anchor practice, loads and restraint, steel frame take-off,
+stone paving, shop-drawing workflow) are in `gres_engine/video_knowledge/videos.json`: each
+lesson has its English and Arabic text and the video + timestamps it comes from.
+`gres_engine/video_knowledge/__init__.py` makes them executable for the digital engineer:
+
+- `search(question)` (Arabic or English) and `explain(lesson, 'ar'|'en')` answer from the lessons with a link to the exact moment of the video.
+- Checks with cited findings (BLOCK / WARN / INFO): `review_fixing_method`, `review_stone_edge`, `review_supports` (support below + restraint above for every stone), `review_pinned_stone`, `review_rail_system`, `review_paving`, `check_sequence`.
+- `steel_frame_takeoff()`: frame on an elevation at the panel module, no members through openings, piece-by-piece lengths, steel weight and stone face area; `member_insertion_offset()`.
+- `installation_sequence()`, `inspection_form()` (bilingual checklist).
+- `DigitalEngineer.review(raw)` runs on every `generate()`; the result carries `engineer_review`, and a BLOCK finding adds `ENGINEER_REVIEW_BLOCK` to the blockers. Site-practice figures only flag values for review; they never replace project data.
+
+## Drawing methods database (v1.7)
+
+The house drawing method is now data, not prose: `gres_engine/drawing_methods/methods.json`
+holds the layers and colours, the hatch per material, label templates, the drafting workflow
+(with AutoCAD commands), the verified data each detail needs, the conflict rules, sheet/plot
+rules, fixing principles, pre-installation notes and site-practice take-off checks.
+`gres_engine/drawing_methods/__init__.py` turns it into code:
+
+- `resolve(detail, data, context)` applies the golden rule: verified data in, values + RFIs out.
+- `plan(decision)` returns an ordered, validated AutoCAD plan (DXFIN, layers, PLINE back to front, TRIM/STRETCH, HATCH, verified-only dimensions, MLEADER labels, title bubble, AUDIT).
+- `layer_script()` writes an AutoCAD `.scr` that creates every GR-SECTION layer.
+- `audit_document(doc, package)` checks a generated DXF against the method. `generate()` now refuses to publish a drawing that fails it (`status: QA_FAILED`, `method_audit.findings`).
+- `coverage()`, `general_notes()`, `panel_weight_kg()`, `rough_quantities()`, `check_takeoff()`.
+
+Rules are expressions evaluated by a whitelisted evaluator (no `eval`). A test proves the
+database gives exactly the same RFIs as the detail engine for ready, missing and conflicting data.
+Unimplemented details (crown, coping, soffit, movement joints, typical sections, internal corner)
+are listed with the data they need and always resolve to RFI.
+
 ## Automatic work-area detection (v1.6)
 
 Batch upload now proposes selectable external-wall work areas from elevation, facade,
@@ -169,8 +349,7 @@ Enter the verified width and height of one solid wall segment, choose the system
 
 ## Verification
 
-Current (9 Dec 2026): 167 + 167 GRES engine tests pass; CI (`.github/workflows/gres.yml`) runs
-both. The paragraphs below are the historical v1.4/v1.5 record.
+CI (`.github/workflows/gres.yml`) runs both suites and reports the counts. The paragraphs below are the historical v1.4/v1.5 record.
 
 61 tests passed, zero skipped, using the actual supplied fixtures/AR-509.pdf and real FastAPI TestClient (see test-results.txt; this is the v1.4 merge run, reproduced independently by a second review pass using direct calls into cladding.py/drawing_engine.py against the same fixture and assertions, since a real FastAPI install was unavailable in that review environment). JavaScript syntax passed. White interface and module inputs checked in a local browser. Tests include PDF/ZIP processing, correct sheet numbering, natural-stone filtering (ECLM-01 is not a proposed stone zone), archive failures/limits, variable wall widths, separate channel layers, and 30mm survey setting-out.
 

@@ -127,6 +127,15 @@ class GresProjectSubmission(Strict):
     source_file: Optional[str] = Field(default=None, max_length=200)
     source_drawing: Optional[str] = Field(default=None, max_length=200)
     client: Optional[str] = Field(default=None, max_length=200)
+    # Per-project title-block data (see gres_engine/projects/<code>.json): the company shown on
+    # the drawing, location, project number, sheet group and the material legend.
+    owner: Optional[str] = Field(default=None, max_length=200)
+    location: Optional[str] = Field(default=None, max_length=200)
+    project_no: Optional[str] = Field(default=None, max_length=80)
+    sheet_group: Optional[int] = Field(default=None, ge=1, le=99)
+    materials: Optional[List[Dict[str, Any]]] = None
+    drawing_style: Optional[Literal["DQ"]] = None
+    owner_details: Optional[List[str]] = None
     drawing_prefix: str = Field(default="GR-SD", max_length=80)
     metadata: Dict[str, Any] = Field(default_factory=dict)
     approval_id: str = Field(min_length=1)

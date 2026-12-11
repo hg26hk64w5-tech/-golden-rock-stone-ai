@@ -14,7 +14,7 @@ OPTIONAL_FIXING_FIELDS=('insulation_mm',)
 
 
 def compile_package(raw, pkg):
-    details=[];rows=[];cursor=0
+    details=[];rows=[];cursor=0;schedule=[]
     models={m['facade']['id']:m for m in pkg['facade_models']}
     for wall in sorted(raw['walls'],key=lambda w:w['elevation']):
         panels=models[wall['elevation']]['panelization']['panels']
@@ -88,6 +88,23 @@ def compile_package(raw, pkg):
         details+=_movement_joint_details(raw,wall,panels,fix,cursor)
         details+=_fire_stop_details(raw,wall,panels,fix,cursor)
         details+=_junction_details(raw,wall,panels,fix,cursor)
+        import wall_details
+        details+=wall_details.compile_wall(raw,wall,fix,cursor)
+        comps,comp_missing=_fixing_components(fix)
+        if comps:
+            key=tuple(comps['value'])
+            g=next((x for x in schedule if tuple(x['components'])==key and x['source']==comps['source']),None)
+            if g:g['walls'].append(wall['id'])
+            else:schedule.append(dict(components=list(key),source=comps['source'],walls=[wall['id']]))
+        for d in details:  # position on the wall's own elevation, for the callout bubbles on SD sheets
+            if d['wall_id']==wall['id'] and 'elevation' not in d:
+                d['elevation']=wall['elevation']
+                if d.get('point_mm') is not None:d['wall_point_mm']=(d['point_mm'][0]-cursor,d['point_mm'][1])
+                if comp_missing:
+                    d['missing']=sorted(set(d['missing']+comp_missing));d['status']='RFI_REQUIRED'
+                elif comps:  # approved fixing components (verified project data) replace the design hold
+                    d['fixing_approved']=True;d['sources']['installation.fixing_components']=comps['source']
+                    d['holds']=[h for h in d['holds'] if h!='FIXING_CONNECTION_DESIGN_PENDING']
         for p in panels:
             x,y,X,Y=p['bbox_mm']
             rows.append(dict(panel_id=p['id'],wall_id=wall['id'],material=wall['material_code'],
@@ -97,11 +114,13 @@ def compile_package(raw, pkg):
                 status='DRAFT_NOT_FOR_CUTTING'))
         cursor+=wall['width']+2000
     side_of={d['id']:d['side'] for d in details}
-    for r in rows:r['edge_work']=sorted({side_of[i] for i in r['detail_ids']})
+    typical=('TYPICAL_VERTICAL','TYPICAL_HORIZONTAL','EDGE_FIXING')   # apply to every panel: not edge work of a stone type
+    for r in rows:r['edge_work']=sorted({side_of[i] for i in r['detail_ids']}-set(typical))
     stone_types=_stone_types(rows)
     return dict(details=details,panels=rows,panel_count=len(rows),stone_types=stone_types,
         face_area_m2=sum(r['area_m2'] for r in rows),
         ready_detail_count=sum(d['status']=='COORDINATION_DRAFT' for d in details),
+        fixing_schedule=schedule,
         material_policy='HOT_DIP_GALVANIZED_STEEL; NO SECONDARY FRAME',
         schedule_scope='Facade face panels only; returns, copings, grooves and fabrication waste excluded.',
         allowance_note='Legacy kerf_mm is a panel joint inset, not saw-blade compensation. Separate horizontal/vertical joints pending.',
@@ -127,6 +146,34 @@ def _stone_types(rows):
     return types
 
 
+TB_A3=(300,1,400,37)  # A3 title block: bottom right of the printable area, 10 rows x 3.6 mm
+
+
+def _a3_title_block(lay,package,title,scale):
+    """Compact title block on A3 sheets (ISO 7200 fields + client, location, project no.).
+    Values come from package['sheet_info']; anything unknown prints as '-' (checked / approved
+    stay '-' until a person signs)."""
+    from drafting_standards import title_block_fields
+    if package.get('sheet_info',{}).get('style')=='DQ':return  # the DQ title strip is drawn for every sheet at the end
+    f=dict(title_block_fields(package.get('sheet_info',{}),lay.name,title,scale))
+    x0,y0,x1,y1=TB_A3;h=1.8;cw=(x1-x0)/2;rh=4.5
+    lay.add_lwpolyline([(x0,y0),(x1,y0),(x1,y1),(x0,y1)],close=True,dxfattribs={'layer':'GR-BORDER'})
+    rows=[[f['LEGAL_OWNER'],'PROJECT NO: '+f['PROJECT_NO']],['PROJECT: '+f['PROJECT']],['CLIENT: '+f['CLIENT']],
+          ['LOCATION: '+f['LOCATION']],[f['TITLE']],['SHEET NO: '+f['SHEET'],'REV: '+f['REVISION']],['DWG NO: '+f['DRAWING_NUMBER']],
+          ['STATUS: '+f['STATUS']],['DATE: '+f['DATE_OF_ISSUE'],'SCALE: '+f['SCALE']]]
+    rows.append(['DRAWN: '+f['CREATED_BY'],'CHK: '+f['CHECKED_BY']+'  APP: '+f['APPROVED_BY']])
+    rh=(y1-y0)/len(rows)
+    for i,cells in enumerate(rows):
+        top=y1-i*rh
+        if i:lay.add_line((x0,top),(x1,top),dxfattribs={'layer':'GR-BORDER'})
+        w=(x1-x0) if len(cells)==1 else cw
+        for j,text in enumerate(cells):
+            if j:lay.add_line((x0+cw,top),(x0+cw,top-rh),dxfattribs={'layer':'GR-BORDER'})
+            n=int((w-2)/(h*1.05))
+            text=text if len(text)<=n else text[:n-3]+'...'
+            lay.add_text(text,height=h,dxfattribs={'insert':(x0+1+j*cw,top-rh/2-h/2),'layer':'GR-TEXT'})
+
+
 def annotate_numbering(doc,package):
     """Stone mark under every panel id on the elevations + paginated stone schedule (SN-xx)."""
     if 'GR-PANEL-MARK' not in doc.layers:doc.layers.add('GR-PANEL-MARK',color=3)
@@ -135,27 +182,46 @@ def annotate_numbering(doc,package):
         if t.dxf.text in mark:
             p=t.dxf.insert;h=t.dxf.height
             m.add_text(mark[t.dxf.text],height=h*.9,dxfattribs={'layer':'GR-PANEL-MARK','insert':(p.x,p.y-h*1.6)})
+    if package.get('sheet_info',{}).get('style')=='DQ' and package.get('parts_schedule'):return  # DQ: SN from parts_schedule
     rows=package['stone_types'];per=22
+    from drafting_standards import fmt_length
     weights=all(r.get('panel_weight_kg') is not None for r in rows) and bool(rows)
-    cols=[('MARK',0),('MATERIAL',28),('T mm',58),('W x H mm',78),('EDGE WORK',125),('QTY',255),('AREA m2',275)]
+    cols=[('MARK',0),('MATERIAL',28),('T mm',58),('W x H cm',78),('EDGE WORK',125),('QTY',255),('AREA m2',275)]
     cols+=[('WT kg',305),('STATUS',335)] if weights else [('STATUS',305)]
     for page,start in enumerate(range(0,max(len(rows),1),per),1):
         lay=doc.layouts.new(f'SN-{page:02d}');lay.page_setup(size=(420,297),margins=(10,10,10,10))
+        _a3_title_block(lay,package,'STONE NUMBERING SCHEDULE','-')
         lay.add_text('STONE NUMBERING SCHEDULE',height=5,dxfattribs={'insert':(0,268),'layer':'GR-SECTION-NOTE'})
-        lay.add_text('NOT FOR ORDERING - SITE SURVEY AND APPROVAL PENDING',height=3,dxfattribs={'insert':(0,260),'layer':'GR-SECTION-RFI'})
-        lay.add_text('One mark per distinct material, thickness, size and edge work. Marks shown under each panel ID on the elevations.',height=2.2,dxfattribs={'insert':(0,254)})
+        lay.add_text('NOT FOR ORDERING - SITE SURVEY AND APPROVAL PENDING',height=3.5,dxfattribs={'insert':(0,260),'layer':'GR-SECTION-RFI'})
+        lay.add_text('One mark per distinct material, thickness, size and edge work. Marks shown under each panel ID on the elevations.',height=2.5,dxfattribs={'insert':(0,254)})
         y=244
-        for name,x in cols:lay.add_text(name,height=2.6,dxfattribs={'insert':(x+1,y)})
+        for name,x in cols:lay.add_text(name,height=2.5,dxfattribs={'insert':(x+1,y)})
         lay.add_line((0,y-2),(400,y-2));y-=9
         for r in rows[start:start+per]:
-            vals=[r['mark'],r['material'],f"{r['thickness_mm']:g}",f"{r['width_mm']:g} x {r['height_mm']:g}",
+            vals=[r['mark'],r['material'],f"{r['thickness_mm']:g}",f"{fmt_length(r['width_mm'])} x {fmt_length(r['height_mm'])}",
                   ', '.join(r['edge_work']) or 'FACE ONLY',str(r['quantity']),f"{r['area_m2']:.2f}"]
             vals+=[f"{r['panel_weight_kg']:.1f}",'DRAFT'] if weights else ['DRAFT']
-            for (name,x),val in zip(cols,vals):lay.add_text(val,height=2.4,dxfattribs={'insert':(x+1,y)})
+            for (name,x),val in zip(cols,vals):lay.add_text(val,height=2.5,dxfattribs={'insert':(x+1,y)})
             lay.add_line((0,y-2.5),(400,y-2.5),dxfattribs={'color':8});y-=9
         if start+per>=len(rows):
             wt=f", {sum(r['panel_weight_kg']*r['quantity'] for r in rows):.0f} kg" if weights else ''
-            lay.add_text(f"TOTAL: {sum(r['quantity'] for r in rows)} panels, {sum(r['area_m2'] for r in rows):.2f} m2 face area{wt} (no waste, returns or copings)",height=2.6,dxfattribs={'insert':(0,y-4)})
+            lay.add_text(f"TOTAL: {sum(r['quantity'] for r in rows)} panels, {sum(r['area_m2'] for r in rows):.2f} m2 face area{wt} (no waste, returns or copings)",height=2.5,dxfattribs={'insert':(0,y-4)})
+
+
+def _fixing_components(fix):
+    """Approved fixing components (verified project data), e.g. from the approved shop drawing:
+    installation.fixing_components = {value: [names...], verified: true, source: ...}.
+    Returns (datum, []) when usable, (None, [RFI]) when given but not usable, (None, []) if absent."""
+    c=fix.get('fixing_components')
+    if c is None:return None,[]
+    ok=(isinstance(c,dict) and c.get('verified') is True and isinstance(c.get('source'),str) and c['source'].strip()
+        and isinstance(c.get('value'),list) and c['value']
+        and all(isinstance(x,str) and x.strip() and len(x)<=120 and all(32<=ord(ch)<=126 and ch not in '\\{}' for ch in x) for x in c['value']))
+    return (dict(value=[x.strip().upper() for x in c['value']],source=c['source'].strip()),[]) if ok else (None,['installation.fixing_components'])
+
+
+def _fix_label(d,text):
+    return text+(' - SEE FIXING SCHEDULE' if d.get('fixing_approved') else ' - DESIGN PENDING')
 
 
 def _fixing_values(fix):
@@ -274,15 +340,23 @@ def _crown_details(raw,wall,panels,fix,cursor):
                 frame_h=g['hy']-2*clr
                 frame_w=(sx-1)-(max(g['x_out'](t+clr),g['x_out'](g['H']-t-clr))+g['s']+clr)
                 if frame_h<=2*cd or frame_w<=2*cd:missing.append('CROWN_FRAME_CONFLICT')
+    derived={}   # lengths computed from verified values only (shown as dimensions, never new data)
+    if not missing and all(f in values for f in ('crown_height_mm','top_projection_mm','bottom_projection_mm')):
+        L=crown_geometry(values,t)['L'];derived['sloped_face_length_mm']=round(L,3)
+        srcs_d={'sloped_face_length_mm':'hypot(top_projection - bottom_projection, crown_height - 2 x stone thickness)'}
+        if 'face_split_mm' in values and 'face_joint_mm' in values:
+            derived['upper_face_length_mm']=round(L-values['face_split_mm']-values['face_joint_mm'],3)
+            srcs_d['upper_face_length_mm']='sloped face length - face split - face joint'
     token=hashlib.sha256((raw['id']+'\0'+wall['id']+'\0WALL_CROWN').encode()).hexdigest()[:12].upper()
     tol=wall.get('kerf_mm',0)/2+.01
     top=[p['id'] for p in panels if p['bbox_mm'][3]>=wall['height']-tol]
     srcs={'crown.'+f:c[f]['source'] for f in c if f!='kind' and _usable(f,c.get(f))}
     srcs.update({'installation.'+f:fix[f]['source'] for f in (*FIXING_FIELDS,*OPTIONAL_FIXING_FIELDS) if _usable(f,fix.get(f))})
-    return [dict(id='D-'+token,wall_id=wall['id'],opening_id='CROWN',side='WALL_CROWN',crown_kind=kind,
+    return [dict(id='D-'+token,wall_id=wall['id'],opening_id='CROWN',side='WALL_CROWN',crown_kind=kind,scale_view='SECTION',
         missing=sorted(set(missing)),status='RFI_REQUIRED' if missing else 'COORDINATION_DRAFT',
         values=values,stone_thickness_mm=t,point_mm=(cursor+wall['width']/2,wall['height']),panel_ids=top,
         opening_kind='WALL',substrate=wall.get('substrate'),specs=specs,sources=srcs,
+        derived_mm=derived,derived_from={k:srcs_d[k] for k in derived} if derived else {},
         holds=['FIXING_CONNECTION_DESIGN_PENDING','STRUCTURAL_REVIEW_PENDING','EDGE_AND_GROOVE_DESIGN_PENDING'])]
 
 
@@ -386,10 +460,10 @@ def _typical_details(raw,wall,panels,fix,cursor):
             values=values,stone_thickness_mm=wall['stone_thickness_mm'],
             point_mm=(cursor+wall['width']*(.35 if side=='TYPICAL_VERTICAL' else .65),wall['height']/2),panel_ids=ids,
             opening_kind='WALL',substrate=wall.get('substrate'),bracket=bk,
-            specs=specs,sources=srcs,holds=holds))
+            specs=specs,sources=srcs,holds=holds,scale_view='SECTION'))   # full panel module: a section view, 1:10..1:50
         if side=='TYPICAL_VERTICAL' and 'edge_fixing' in wall:
             # enlarged joint detail: the groove and anchor are too small to read at panel scale
-            e=dict(out[-1]);e['side']='EDGE_FIXING';e['opening_id']='TYPICAL'
+            e=dict(out[-1]);e['side']='EDGE_FIXING';e['opening_id']='TYPICAL';e['scale_view']='DETAIL'
             e['id']='D-'+hashlib.sha256((raw['id']+'\0'+wall['id']+'\0EDGE_FIXING').encode()).hexdigest()[:12].upper()
             e['point_mm']=(out[-1]['point_mm'][0]+300,out[-1]['point_mm'][1])
             out.append(e)
@@ -482,9 +556,9 @@ def _fire_stop_details(raw,wall,panels,fix,cursor):
         ids=[p['id'] for p in panels if p['bbox_mm'][1]-tol<=lv<=p['bbox_mm'][3]+tol]
         srcs={'fire_stop.'+f:fs[f]['source'] for f in fs if f!='id' and _usable(f,fs.get(f))}
         srcs.update({'installation.'+f:fix[f]['source'] for f in (*FIXING_FIELDS,*OPTIONAL_FIXING_FIELDS) if _usable(f,fix.get(f))})
-        out.append(dict(id='D-'+token,wall_id=wall['id'],opening_id=fs['id'],side='FIRE_STOP',
+        out.append(dict(id='D-'+token,wall_id=wall['id'],opening_id=fs['id'],side='FIRE_STOP',fire_stop_schema='wall.fire_stops',scale_view='SECTION',
             missing=sorted(set(missing)),status='RFI_REQUIRED' if missing else 'COORDINATION_DRAFT',
-            values=values,stone_thickness_mm=wall['stone_thickness_mm'],point_mm=(cursor+wall['width']*.2,lv),
+            values=values,stone_thickness_mm=wall['stone_thickness_mm'],point_mm=(cursor+wall['width']*.2,min(max(lv,0),wall['height'])),
             panel_ids=ids,opening_kind='WALL',substrate=wall.get('substrate'),specs=specs,sources=srcs,
             holds=['FIRE_ENGINEER_REVIEW_PENDING','FIXING_CONNECTION_DESIGN_PENDING','STRUCTURAL_REVIEW_PENDING']))
     return out
@@ -535,15 +609,21 @@ def _movement_joint_details(raw,wall,panels,fix,cursor):
     return out
 
 
-CORNER_JOINTS={'45_DEGREE_MITRE':'45 DEGREE MITRE','5MM_THEN_45_BIRDS_MOUTH':"5 MM THEN 45 DEGREE BIRD'S MOUTH"}
-INTERNAL_JOINTS={'45_DEGREE_MITRE':'45 DEGREE MITRE','BUTT_JOINT':'BUTT JOINT'}
-BIRDS_MOUTH_NOSE_MM=5
+CORNER_JOINTS={'45_DEGREE_MITRE':'45 DEGREE MITRE','5MM_THEN_45_BIRDS_MOUTH':"5 MM THEN 45 DEGREE BIRD'S MOUTH",
+               'BUTT':'BUTT JOINT','QUIRK_MITRE':'QUIRK MITRE'}
+CORNER_SIZE_FIELDS=('corner_joint_mm','quirk_mm')  # optional sizes for BUTT / QUIRK_MITRE
+# Internal corners: the same joint names (wall_details.corner_joint_checks says which are drawn),
+# plus BUTT_JOINT, which also states the running leg and the sealant (never assumed).
+INTERNAL_JOINTS={**CORNER_JOINTS,'BUTT_JOINT':'BUTT JOINT'}
+BIRDS_MOUTH_NOSE_MM=5  # defined by the approved option name itself (knowledge.corner_options)
 
 
 def corner_joint_text(d):
     if d['corner_joint']=='BUTT_JOINT':
         return f"BUTT JOINT {d['values']['joint_mm']:g} MM, {d['running_leg'].replace('_',' ')} RUNS THROUGH"
-    return {**CORNER_JOINTS,**INTERNAL_JOINTS}[d['corner_joint']]  # defined by the approved option name itself (knowledge.corner_options)
+    if d['corner_joint']=='BUTT' and 'corner_joint_mm' in d['values']:
+        return f"BUTT JOINT {d['values']['corner_joint_mm']:g} MM"
+    return INTERNAL_JOINTS[d['corner_joint']]
 
 
 def _corner_details(raw,wall,panels,fix,cursor):
@@ -562,6 +642,15 @@ def _corner_details(raw,wall,panels,fix,cursor):
         missing+=['installation.'+f for f in FIXING_FIELDS if not _usable(f,fix.get(f))]
         if wall['fixing_system']!='U_CHANNEL':missing+=['SYSTEM_DETAIL_NOT_IMPLEMENTED']
         values={f:d['value'] for f in FIXING_FIELDS if _usable(f,(d:=fix.get(f)))}
+        for f in CORNER_SIZE_FIELDS:
+            if f in c:
+                if _usable(f,c[f]) and c[f]['value']>0:values[f]=c[f]['value']
+                else:missing+=['corner.'+f]
+        cj=c['corner_joint']['value'] if _usable('corner_joint',c.get('corner_joint')) else None
+        if cj in CORNER_JOINTS:
+            from wall_details import corner_joint_checks
+            missing+=corner_joint_checks('INTERNAL_CORNER' if c['kind']=='INTERNAL' else 'WALL_CORNER',cj,values)
+            if cj=='QUIRK_MITRE' and 'quirk_mm' in values and values['quirk_mm']>=wall['stone_thickness_mm']:missing+=['QUIRK_TOO_DEEP']
         for f in OPTIONAL_FIXING_FIELDS:
             if f in fix:
                 if _usable(f,fix[f]):values[f]=fix[f]['value']
@@ -587,13 +676,13 @@ def _corner_details(raw,wall,panels,fix,cursor):
         token=hashlib.sha256((raw['id']+'\0'+wall['id']+'\0'+c['id']+'\0WALL_CORNER').encode()).hexdigest()[:12].upper()
         edge=0 if c['position']=='LEFT' else wall['width'];tol=wall.get('kerf_mm',0)/2+.01
         adjacent=[p['id'] for p in panels if abs((p['bbox_mm'][0] if c['position']=='LEFT' else p['bbox_mm'][2])-edge)<=tol]
-        out.append(dict(id='D-'+token,wall_id=wall['id'],opening_id=c['id'],side='WALL_CORNER',
+        out.append(dict(id='D-'+token,wall_id=wall['id'],opening_id=c['id'],side='INTERNAL_CORNER' if c['kind']=='INTERNAL' else 'WALL_CORNER',
             corner_kind=c['kind'],corner_position=c['position'],corner_joint=joint,running_leg=running,
             missing=sorted(set(missing)),status='RFI_REQUIRED' if missing else 'COORDINATION_DRAFT',
             values=values,stone_thickness_mm=wall['stone_thickness_mm'],point_mm=(cursor+edge,wall['height']/2),
             panel_ids=adjacent,opening_kind='WALL',substrate=wall.get('substrate'),
             specs=specs,
-            sources={**{'corner.'+f:c[f]['source'] for f in ('corner_joint','waterproofing','joint_mm','sealant') if _usable(f,c.get(f))},
+            sources={**{'corner.'+f:c[f]['source'] for f in ('corner_joint','waterproofing','joint_mm','sealant',*CORNER_SIZE_FIELDS) if _usable(f,c.get(f))},
                      **{'installation.'+f:fix[f]['source'] for f in (*FIXING_FIELDS,*OPTIONAL_FIXING_FIELDS) if _usable(f,fix.get(f))}},
             holds=['FIXING_CONNECTION_DESIGN_PENDING','STRUCTURAL_REVIEW_PENDING','EDGE_AND_GROOVE_DESIGN_PENDING']))
     return out
@@ -604,15 +693,63 @@ def _rect(space,x,y,w,h,layer):
 
 
 def _dim_text(m):
-    """Dimension text written explicitly: ezdxf's own rounding turned 1.5 into 2 in these files."""
+    """Dimension figure as plain text (legacy aligned dimensions)."""
     return f"{round(m,1):g}"
 
 
-def _dim(space,p1,p2,base,angle=0,k=1.0):
-    a=math.radians(angle);m=abs((p2[0]-p1[0])*math.cos(a)+(p2[1]-p1[1])*math.sin(a))
-    space.add_linear_dim(base=base,p1=p1,p2=p2,angle=angle,text=_dim_text(m),
-        override={'dimtxt':11*k,'dimasz':3*k,'dimexo':1,'dimexe':2,'dimdec':2,'dimtad':1},
-        dxfattribs={'layer':'GR-SECTION-DIM'}).render()
+# Annotation is sized for the standard scale the detail is printed at (drafting_standards):
+# _N is that scale's denominator while a detail block is drawn, so text and dimensions plot
+# at standard lettering heights (ISO 3098) whatever the detail's size.
+_N=5
+
+
+def _h(role):
+    from drafting_standards import text_height
+    return text_height(role,_N)
+
+
+_DIM_BOXES={}   # block name -> dimension text boxes already placed (cleared per drawing pass)
+
+
+def _dim_text_box(space,dim):
+    """(x0,x1,y0,y1) of a rendered dimension's figure, from its geometry block."""
+    g=space.doc.blocks.get(dim.dxf.geometry) if dim.dxf.hasattr('geometry') else None
+    if g is None:return None
+    for t in g.query('MTEXT TEXT'):
+        txt=t.plain_text() if t.dxftype()=='MTEXT' else t.dxf.text
+        h=t.dxf.char_height if t.dxftype()=='MTEXT' else t.dxf.height
+        w=len(txt)*h*.9;x,y=t.dxf.insert.x,t.dxf.insert.y
+        rot=abs(t.dxf.get('rotation',0))%180
+        return (x-h*.8,x+h*.8,y-w/2,y+w/2) if 45<rot<135 else (x-w/2,x+w/2,y-h*.8,y+h*.8)
+    return None
+
+
+def _dim(space,p1,p2,base,angle=0,k=None):
+    """k: legacy annotation factor of the pre-standard-scale drawers, ignored (text follows _N).
+    A dimension whose figure would overlap one already placed in the same block is moved out by
+    whole rows (short chained dimensions at a reduced scale); the measured points never change."""
+    from drafting_standards import load
+    d=load()['dimensioning'];h=_h('dimension')
+    boxes=_DIM_BOXES.setdefault(space.name,[])
+    ox=1 if angle==0 else 0 if angle==90 else None
+    sign=1
+    if ox is not None:sign=1 if base[ox]>=(p1[ox]+p2[ox])/2 else -1
+    base=list(base)
+    for attempt in range(6):
+        dim=space.add_linear_dim(base=tuple(base),p1=p1,p2=p2,angle=angle,
+            override={'dimtxt':h,'dimasz':d['terminator_size_mm']*_N,'dimexo':d['extension_gap_mm']*_N,
+                      'dimexe':d['extension_beyond_mm']*_N,'dimdec':2,'dimzin':8,'dimtad':1,'dimblk':d['terminator'],
+                      'dimlfac':d['display_factor_from_mm'],'dimrnd':0.01,'dimdsep':ord('.')},  # model in mm, written in the drawing unit (cm)
+            dxfattribs={'layer':'GR-SECTION-DIM'})
+        dim.render();ent=dim.dimension
+        box=_dim_text_box(space,ent)
+        clash=box is not None and any(b[0]<box[1] and box[0]<b[1] and b[2]<box[3] and box[2]<b[3] for b in boxes)
+        if not clash or ox is None or attempt==5:
+            if box is not None:boxes.append(box)
+            return ent
+        if ent.dxf.hasattr('geometry'):space.doc.blocks.delete_block(ent.dxf.geometry,safe=False)
+        space.delete_entity(ent)
+        base[ox]+=sign*h*2.4
 
 
 def _fill(block,pts,layer,color=None,pattern=None,scale=1.0):
@@ -623,19 +760,16 @@ def _fill(block,pts,layer,color=None,pattern=None,scale=1.0):
     return h
 
 
-LABEL_H=12   # block units; plots >= 1.8 mm at the DT sheet scale (see SheetLegibility)
-TITLE_H=18
-
-
-def _label(block,target,text,anchor,height=LABEL_H,right=False):
+def _label(block,target,text,anchor,height=None,right=False):
     """Leader from the target point to a label anchor; text sits after the elbow.
     right=True: labels on the left of the drawing, text right-aligned to the elbow."""
     from ezdxf.enums import TextEntityAlignment
+    height=height or _h('label')
     tx,ty=anchor;k=-1 if right else 1
-    block.add_lwpolyline([target,(tx-12*k,ty),(tx,ty)],dxfattribs={'layer':'GR-SECTION-LEADER'})
-    block.add_circle(target,1.2,dxfattribs={'layer':'GR-SECTION-LEADER'})
+    block.add_lwpolyline([target,(tx-height*k,ty),(tx,ty)],dxfattribs={'layer':'GR-SECTION-LEADER'})
+    block.add_circle(target,.25*_N,dxfattribs={'layer':'GR-SECTION-LEADER'})
     t=block.add_text(text,height=height,dxfattribs={'layer':'GR-SECTION-LABEL'})
-    t.set_placement((tx+3*k,ty-height/2),align=TextEntityAlignment.RIGHT if right else TextEntityAlignment.LEFT)
+    t.set_placement((tx+.25*height*k,ty-height/2),align=TextEntityAlignment.RIGHT if right else TextEntityAlignment.LEFT)
 
 
 def _uncrossed(targets,slots):
@@ -654,7 +788,7 @@ def _uncrossed(targets,slots):
     return slots
 
 
-def _stack(block,ordered,lx,top,step,height=LABEL_H,right=False):
+def _stack(block,ordered,lx,top,step,height=None,right=False):
     """Labels in a column at lx, from top down, leaders uncrossed (see _uncrossed)."""
     k=-1 if right else 1
     targets=[t for t,_ in ordered];elbows=[(lx-12*k,top-n*step) for n in range(len(ordered))]
@@ -668,26 +802,30 @@ TITLES={'JAMB_LEFT':'SECTION: TYPICAL {k} JAMB DETAIL (LEFT)','JAMB_RIGHT':'SECT
         'WALL_CORNER':'SECTION: TYPICAL WALL CORNER DETAIL','WALL_BASE':'SECTION: TYPICAL WALL BASE DETAIL',
         'WALL_CROWN':'SECTION: TYPICAL CROWN DETAIL','TYPICAL_VERTICAL':'SECTION: TYPICAL VERTICAL SECTION',
         'TYPICAL_HORIZONTAL':'SECTION: TYPICAL HORIZONTAL SECTION','EDGE_FIXING':'SECTION: TYPICAL STONE EDGE GROOVE AND ANCHOR (ENLARGED)',
-        'FIRE_STOP':'SECTION: TYPICAL FIRE STOP AT SLAB EDGE'}
+        'FIRE_STOP':'SECTION: TYPICAL FIRE STOP AT SLAB'}
 
 
 def section_title(d):
     if d['side']=='WALL_CROWN' and d.get('crown_kind')=='BALUSTRADE':return 'SECTION: ROOF AT BALUSTRADE CROWN DETAIL'
     if d['side']=='SYSTEM_JUNCTION':return f"SECTION: TYPICAL STONE TO {d['adjacent_kind']} JUNCTION ({d['joint_orientation']})"
     if d['side']=='MOVEMENT_JOINT':return f"SECTION: TYPICAL {d['joint_orientation']} MOVEMENT JOINT"
-    if d['side']=='WALL_CORNER' and d.get('corner_kind')=='INTERNAL':return 'SECTION: TYPICAL INTERNAL WALL CORNER DETAIL'
-    return TITLES[d['side']].format(k=d.get('opening_kind','OPENING'))
+    if d['side']=='FIRE_STOP' and d.get('fire_stop_schema')=='wall.fire_stops':return 'SECTION: TYPICAL FIRE STOP AT SLAB'
+    if d['side'] in TITLES:return TITLES[d['side']].format(k=d.get('opening_kind','OPENING'))
+    import drawing_methods as dm  # wall-level details (wall_details): title from the method database
+    return dm.load()['detail_types'][d['side']]['title']
 
 
-def _title_bubble(block,d,k=1.0):
-    """Reference style: circle with cross, 'SECTION: ...' and NTS, below the drawing."""
+def _title_bubble(block,d):
+    """Reference style: circle with cross, 'SECTION: ...' and the scale, below the drawing."""
     from ezdxf import bbox
-    ext=bbox.extents(block);ty=ext.extmin.y-50*k;r=16*k
-    block.add_circle((ext.extmin.x+r+2,ty),r,dxfattribs={'layer':'GR-SECTION-TITLE'})
-    block.add_line((ext.extmin.x+2,ty),(ext.extmin.x+2*r+2,ty),dxfattribs={'layer':'GR-SECTION-TITLE'})
-    block.add_line((ext.extmin.x+r+2,ty-r),(ext.extmin.x+r+2,ty+r),dxfattribs={'layer':'GR-SECTION-TITLE'})
-    block.add_text(section_title(d),height=TITLE_H*k,dxfattribs={'layer':'GR-SECTION-TITLE','insert':(ext.extmin.x+2*r+10,ty+2*k)})
-    block.add_text('NTS - DIMENSIONS FROM VERIFIED PROJECT DATA ONLY',height=LABEL_H*k,dxfattribs={'layer':'GR-SECTION-TITLE','insert':(ext.extmin.x+2*r+10,ty-14*k)})
+    from drafting_standards import scale_label
+    T=_h('detail_title');ext=bbox.extents(block);ty=ext.extmin.y-2.8*T;r=.9*T;x0=ext.extmin.x+.1*T
+    block.add_circle((x0+r,ty),r,dxfattribs={'layer':'GR-SECTION-TITLE'})
+    block.add_line((x0,ty),(x0+2*r,ty),dxfattribs={'layer':'GR-SECTION-TITLE'})
+    block.add_line((x0+r,ty-r),(x0+r,ty+r),dxfattribs={'layer':'GR-SECTION-TITLE'})
+    block.add_text(section_title(d),height=T,dxfattribs={'layer':'GR-SECTION-TITLE','insert':(x0+2*r+.55*T,ty+.11*T)})
+    block.add_text(scale_label(_N)+' - DIMENSIONS FROM VERIFIED PROJECT DATA ONLY',height=_h('note'),
+                   dxfattribs={'layer':'GR-SECTION-TITLE','insert':(x0+2*r+.55*T,ty-.6*T-_h('note'))})
 
 
 def _channel(block,cx,y_open,y_web,v,bolt_to=-60):
@@ -711,7 +849,7 @@ def draw_corner(block,d):
     y=x. Stone, cavity, channel, rockwool from verified data; extents are graphic only."""
     v=d['values'];t=d['stone_thickness_mm'];cav=v['cavity_mm'];clr=v['channel_clearance_mm']
     cw=v['channel_width_mm'];cd=v['channel_depth_mm'];ins=v.get('insulation_mm')
-    L=max(400,cw*8);K=1.5  # K: larger annotation, this drawing is shrunk more on the sheet
+    L=max(400,cw*8)
     sw=lambda pts:[(y,x) for x,y in pts]
     # substrate: L-shaped crop of the wall corner (graphic extent, never dimensioned)
     sub=[(-L,0),(0,0),(0,-L),(-200,-L),(-200,-200),(-L,-200)]
@@ -721,10 +859,14 @@ def draw_corner(block,d):
     block.add_lwpolyline([(-L,1),(1,1),(1,-L)],dxfattribs={'layer':'GR-SECTION-WATERPROOF'})
     # stone legs meeting at the approved corner joint
     T=cav+t
-    if d['corner_joint']=='5MM_THEN_45_BIRDS_MOUTH':
-        n=BIRDS_MOUTH_NOSE_MM
+    if d['corner_joint'] in ('5MM_THEN_45_BIRDS_MOUTH','QUIRK_MITRE'):
+        n=BIRDS_MOUTH_NOSE_MM if d['corner_joint']=='5MM_THEN_45_BIRDS_MOUTH' else v['quirk_mm']
         A=[(-L,cav),(cav,cav),(T-n,T-n),(T-n,T),(-L,T)]
         B=[(cav,-L),(T,-L),(T,T),(T-n,T),(T-n,T-n),(cav,cav)]
+    elif d['corner_joint']=='BUTT':  # leg A runs through and covers the end of leg B
+        j=v['corner_joint_mm']
+        A=[(-L,cav),(T,cav),(T,T),(-L,T)]
+        B=[(cav,-L),(T,-L),(T,cav-j),(cav,cav-j)]
     else:
         A=[(-L,cav),(cav,cav),(T,T),(-L,T)];B=sw(A)
     for leg in (A,B):
@@ -750,24 +892,30 @@ def draw_corner(block,d):
             band=sw([(a,1),(b,1),(b,1+ins),(a,1+ins)])
             block.add_lwpolyline(band,close=True,dxfattribs={'layer':'GR-SECTION-INSULATION'});_fill(block,band,'GR-SECTION-INSULATION',51)
     # verified dimensions only
-    _dim(block,(-L+30,cav),(-L+30,T),(-L-25,0),90,k=K)
-    _dim(block,(-L+30,0),(-L+30,cav),(-L-25,0),90,k=K)
-    _dim(block,(cav,-L+30),(T,-L+30),(0,-L-25),k=K)
-    _dim(block,(cx-cw/2,y_web),(cx+cw/2,y_web),(0,T+30),k=K)
+    _dim(block,(-L+30,cav),(-L+30,T),(-L-25,0),90)
+    _dim(block,(-L+30,0),(-L+30,cav),(-L-25,0),90)
+    _dim(block,(cav,-L+30),(T,-L+30),(0,-L-25))
+    _dim(block,(cx-cw/2,y_web),(cx+cw/2,y_web),(0,T+30))
     if d['corner_joint']=='5MM_THEN_45_BIRDS_MOUTH':
-        _dim(block,(T-BIRDS_MOUTH_NOSE_MM,T),(T,T),(0,T+30),k=K)
+        _dim(block,(T-BIRDS_MOUTH_NOSE_MM,T),(T,T),(0,T+30))
+    elif d['corner_joint']=='QUIRK_MITRE':
+        _dim(block,(T-v['quirk_mm'],T),(T,T),(0,T+30))
+    elif d['corner_joint']=='BUTT':
+        _dim(block,(T,cav-v['corner_joint_mm']),(T,cav),(T+60,0),90)
     # labels: leg A items on the left (right-aligned), the corner joint on the right
     labels=[((-L*.6,-120),'SUBSTRATE: '+str(d.get('substrate') or 'PER PROJECT')),
             ((-L*.85,1),'WATERPROOFING: '+d.get('specs',{}).get('waterproofing','RFI')),
             (ch_target,f"U-CHANNEL {cw:g} x {cd:g} x {v['channel_gauge_mm']:g}"),
-            (nut_target,'SPRING NUT + BOLT - DESIGN PENDING'),
+            (nut_target,_fix_label(d,'SPRING NUT + BOLT')),
             ((-L*.3,cav+t/2),f"STONE CLADDING {t:g} MM")]
     if ins:labels.append(((-L*.9,1+ins/2),f"ROCKWOOL {ins:g} MM"))
     ys=[p[1] for p,_ in labels];top,bottom=max(ys)+60,min(ys)-20
-    step=(top-bottom)/max(len(labels)-1,1);lx=-L-90
-    _stack(block,list(sorted(labels,key=lambda l:(-l[0][1],l[0][0]))),lx,top,step,height=LABEL_H*K,right=True)
-    _label(block,((cav+T)/2,(cav+T)/2),'CORNER JOINT: '+corner_joint_text(d),(T+10,T+110),height=LABEL_H*K,right=True)
-    _title_bubble(block,d,K)
+    # label column clear of the left dimension chain (dimension text grows with the scale)
+    step=(top-bottom)/max(len(labels)-1,1);lx=-L-40-3*_h('dimension')
+    for n,(target,text) in enumerate(sorted(labels,key=lambda l:-l[0][1])):
+        _label(block,target,text,(lx,top-n*step),right=True)
+    _label(block,((cav+T)/2,(cav+T)/2),'CORNER JOINT: '+CORNER_JOINTS[d['corner_joint']],(T+10,T+110),right=True)
+    _title_bubble(block,d)
 
 
 def _transform_new(block,start,matrix):
@@ -834,9 +982,9 @@ def draw_internal_corner(block,d):
         labels.append((gap,'SEALANT: '+d['specs']['sealant']))
     ys=[p[1] for p,_ in labels];top,bottom=max(ys)+60,min(ys)-20
     step=(top-bottom)/max(len(labels)-1,1);lx=-L-90
-    _stack(block,list(sorted(labels,key=lambda l:(-l[0][1],l[0][0]))),lx,top,step,height=LABEL_H*K,right=True)
-    _label(block,corner,'CORNER JOINT: '+corner_joint_text(d),(-T-40,-L-140),height=LABEL_H*K,right=True)
-    _title_bubble(block,d,K)
+    _stack(block,list(sorted(labels,key=lambda l:(-l[0][1],l[0][0]))),lx,top,step,right=True)
+    _label(block,corner,'CORNER JOINT: '+corner_joint_text(d),(-T-40,-L-140),right=True)
+    _title_bubble(block,d)
 
 
 def draw_typical(block,d):
@@ -992,16 +1140,16 @@ def draw_typical(block,d):
         labels=[(R(p),txt) for p,txt in labels]
         ys=[p[1] for p,_ in labels];top,bottom=max(ys)+40,min(ys)-40
         step=(top-bottom)/max(len(labels)-1,1);lx=T+260
-        _stack(block,list(sorted(labels,key=lambda l:(-l[0][1],-l[0][0]))),lx,top,step,height=LABEL_H*K)
+        _stack(block,list(sorted(labels,key=lambda l:(-l[0][1],-l[0][0]))),lx,top,step)
     else:
         for p1,p2,base,*ang in dims:_dim(block,p1,p2,base,*ang,k=k)
         # labels stacked on the right, ordered by target height then x, so leaders do not cross
         labels.sort(key=lambda l:(-l[0][1],-l[0][0]))
         top,bottom=150,-T-160;step=(top-bottom)/max(len(labels)-1,1);lx=x1+260
-        _stack(block,list(labels),lx,top,step,height=LABEL_H*K)
-        if bk:block.add_text('SECTION AT A HORIZONTAL JOINT (BRACKET LEVEL)',height=LABEL_H*K,
-                             dxfattribs={'layer':'GR-SECTION-LABEL','insert':(x0-40,-T-160-LABEL_H*K*2)})
-    _title_bubble(block,d,K)
+        _stack(block,list(labels),lx,top,step)
+        if bk:block.add_text('SECTION AT A HORIZONTAL JOINT (BRACKET LEVEL)',height=_h('label'),
+                             dxfattribs={'layer':'GR-SECTION-LABEL','insert':(x0-40,-T-160-_h('label')*2)})
+    _title_bubble(block,d)
 
 
 def _bracket_profile(bk,xc,sgn,v,yo):
@@ -1073,8 +1221,8 @@ def draw_movement_joint(block,d):
     labels.sort(key=lambda l:(-l[0][1],-l[0][0]))
     ys=[p[1] for p,_ in labels];top,bottom=max(ys)+40,min(ys)-60
     step=(top-bottom)/max(len(labels)-1,1)
-    _stack(block,list(labels),lx,top,step,height=LABEL_H*K)
-    _title_bubble(block,d,K)
+    _stack(block,list(labels),lx,top,step)
+    _title_bubble(block,d)
 
 
 def draw_edge_fixing(block,d):
@@ -1119,7 +1267,7 @@ def draw_edge_fixing(block,d):
           ((E-6,yc-at/2),(E-6,yc+at/2),(E+10,0),90),((-j-E+4,-T),(-j-E+4,-cav),(-j-E-20,0),90)]
     for p1,p2,base,*ang in dims:_dim(block,R(p1),R(p2),R(base),0 if ang else 90,k=k)
     spec=d['specs']
-    labels=[((E*.5,-cav-t*.3),f"STONE CLADDING {t:g} MM (UPPER)"),
+    labels=[((E*.5,-cav-t*.3),f"STONE CLADDING {t:g} MM"),
             ((gd*.5,yc+gw/2),f"GROOVE {gw:g} x {gd:g} MM - GROOVE CUTTER, NOT ANGLE GRINDER"),
             ((gd*.7,yc),'FILLED: '+spec['adhesive']),
             ((eng*.5,yc+at/4),f"ANCHOR {at:g} MM, {eng:g} MM INTO EACH STONE - DESIGN PENDING"),
@@ -1128,13 +1276,14 @@ def draw_edge_fixing(block,d):
             ((xm+min(v['bracket_leg_mm']/2,E)*.6,yo+th/2),f"{bk} BRACKET OUTER FLANGE - DESIGN PENDING") if bk else
             ((-E*.3,yo-1),'SPRING NUT + BOLT IN U-CHANNEL - DESIGN PENDING'),
             ((-j/2,-T+2),f"HORIZONTAL JOINT {j:g} MM"),
-            ((-j-E*.5,-cav-t*.3),'STONE CLADDING (LOWER)')]
+            ((-j-E*.5,-cav-t*.3),'LOWER STONE PANEL')]
     labels=[(R(p),txt) for p,txt in labels]
     labels.sort(key=lambda l:(-l[0][1],-l[0][0]))   # ties: the target nearer the text takes the upper slot
     ys=[p[1] for p,_ in labels];top,bottom=max(ys)+15,min(ys)-15
-    step=(top-bottom)/max(len(labels)-1,1);lx=T+60
-    _stack(block,list(labels),lx,top,step,height=LABEL_H*K*0.45)
-    _title_bubble(block,d,0.45)
+    step=(top-bottom)/max(len(labels)-1,1)
+    lx=max(T+60,_plot_extents(block).extmax.x+20)   # label column clear of dimensions moved out a row
+    _stack(block,list(labels),lx,top,step)
+    _title_bubble(block,d)
 
 
 def draw_fire_stop(block,d):
@@ -1157,7 +1306,7 @@ def draw_fire_stop(block,d):
     block.add_lwpolyline(st,close=True,dxfattribs={'layer':'GR-SECTION-STONE'});_fill(block,st,'GR-SECTION-STONE',30)
     for x in (lo,hi):block.add_line((x,-T-10),(x,-cav+10),dxfattribs={'layer':'GR-SECTION-BREAK'})
     fire=[(-fd,-cav),(0,-cav),(0,-1),(-fd,-1)]
-    block.add_lwpolyline(fire,close=True,dxfattribs={'layer':'GR-SECTION-FIRESTOP'});_fill(block,fire,'GR-SECTION-FIRESTOP',51)
+    block.add_lwpolyline(fire,close=True,dxfattribs={'layer':'GR-SECTION-FIRESTOP'});_fill(block,fire,'GR-SECTION-FIRESTOP',40)
     clo=[(-fd-ct,-cav),(-fd,-cav),(-fd,-1),(-fd-ct,-1)]
     block.add_lwpolyline(clo,close=True,dxfattribs={'layer':'GR-SECTION-CLOSURE'});_fill(block,clo,'GR-SECTION-CLOSURE',1)
     block.add_line((-fd-ct-12,-1),(-fd-ct,-1),dxfattribs={'layer':'GR-SECTION-FIXING'})
@@ -1182,9 +1331,9 @@ def draw_fire_stop(block,d):
     labels=[(R(p),txt) for p,txt in labels];labels.sort(key=lambda l:(-l[0][1],-l[0][0]))
     ys=[p[1] for p,_ in labels];top,bottom=max(ys)+30,min(ys)-30
     step=(top-bottom)/max(len(labels)-1,1);lx=T+200
-    _stack(block,list(labels),lx,top,step,height=LABEL_H*K)
-    block.add_text(f"SLAB LEVEL +{v['level_mm']:g}",height=LABEL_H*K,dxfattribs={'layer':'GR-SECTION-LABEL','insert':(-560,6)})
-    _title_bubble(block,d,K)
+    _stack(block,list(labels),lx,top,step)
+    block.add_text(f"SLAB LEVEL +{v['level_mm']:g}",height=_h('label'),dxfattribs={'layer':'GR-SECTION-LABEL','insert':(-560,6)})
+    _title_bubble(block,d)
 
 
 def draw_junction(block,d):
@@ -1238,8 +1387,8 @@ def draw_junction(block,d):
     labels.sort(key=lambda l:(-l[0][1],-l[0][0]))
     ys=[p[1] for p,_ in labels];top,bottom=max(ys)+40,min(ys)-60
     step=(top-bottom)/max(len(labels)-1,1)
-    _stack(block,list(labels),lx,top,step,height=LABEL_H*K)
-    _title_bubble(block,d,K)
+    _stack(block,list(labels),lx,top,step)
+    _title_bubble(block,d)
 
 
 def draw_base(block,d):
@@ -1250,7 +1399,7 @@ def draw_base(block,d):
     v=d['values'];t=d['stone_thickness_mm'];cav=v['cavity_mm'];clr=v['channel_clearance_mm']
     g0=v['ground_clearance_mm'];leg=v['start_angle_leg_mm'];at=v['start_angle_thickness_mm']
     mh=v.get('mortar_backfill_mm');term=v.get('insulation_termination_mm');ins=v.get('insulation_mm')
-    sx=t+cav;H=g0+max(360,(mh or 0)+120,(term or 0)+120);K=1.5
+    sx=t+cav;H=g0+max(360,(mh or 0)+120,(term or 0)+120)
     # ground and substrate
     block.add_line((-160,0),(sx+220,0),dxfattribs={'layer':'GR-SECTION-GROUND'})
     earth=[(-160,0),(sx,0),(sx,-60),(-160,-60)]
@@ -1296,9 +1445,9 @@ def draw_base(block,d):
     # labels on the right, ordered by height
     labels=[((t/2,H-80),f"STONE CLADDING {t:g} MM"),
             ((t+at-leg/2,g0-at/2),f"START ANGLE L{leg:g} x {leg:g} x {at:g} - LOAD-BEARING"),
-            (((t+sx)/2,ay+at),'SUPPORT BRACKET + ANCHOR - DESIGN PENDING'),
+            (((t+sx)/2,ay+at),_fix_label(d,'SUPPORT BRACKET + ANCHOR')),
             (rot(ch_t),f"U-CHANNEL {v['channel_width_mm']:g} x {v['channel_depth_mm']:g} x {v['channel_gauge_mm']:g} - RESTRAINT"),
-            (rot(nut_t),'SPRING NUT + BOLT - DESIGN PENDING'),
+            (rot(nut_t),_fix_label(d,'SPRING NUT + BOLT')),
             ((sx+100,H*.75),'SUBSTRATE: '+str(d.get('substrate') or 'PER PROJECT')),
             ((sx-1,H*.9),'WATERPROOFING: '+d.get('specs',{}).get('waterproofing','RFI')),
             ((sx+150,0),'FINISHED GROUND LEVEL')]
@@ -1306,8 +1455,8 @@ def draw_base(block,d):
     if ins and term is not None:labels.append(((sx-1-ins/2,(term+H)/2),f"ROCKWOOL {ins:g} MM - TERMINATES +{term:g}"))
     ys=[p[1] for p,_ in labels];top,bottom=max(ys)+40,min(ys)-40
     step=(top-bottom)/max(len(labels)-1,1);lx=sx+200+70
-    _stack(block,list(sorted(labels,key=lambda l:-l[0][1])),lx,top,step,height=LABEL_H*K)
-    _title_bubble(block,d,K)
+    _stack(block,list(sorted(labels,key=lambda l:-l[0][1])),lx,top,step)
+    _title_bubble(block,d)
 
 
 def draw_section(block,d):
@@ -1389,7 +1538,7 @@ def draw_section(block,d):
     labels=[((sx+sub_w*.6,sgn*span*.8),'SUBSTRATE: '+str(d.get('substrate') or 'PER PROJECT')),
             ((sx-1,sgn*span*.7),'WATERPROOFING: '+specs.get('waterproofing','RFI')),
             ((cx+cd*.7,cy+cw/2),f"U-CHANNEL {cw:g} x {cd:g} x {g:g}"),
-            ((cx+g+3,cy),'SPRING NUT + BOLT - DESIGN PENDING'),
+            ((cx+g+3,cy),_fix_label(d,'SPRING NUT + BOLT')),
             ((t/2,sgn*span*.85),f"STONE CLADDING {t:g} MM"),
             ((fx+v['frame_depth_mm']/2,fy+v['frame_width_mm']/2),f"{kind} FRAME BY OTHERS"),
             ((fx,(edge+frame_edge)/2),'SEALANT: '+specs.get('sealant','RFI'))]
@@ -1403,12 +1552,17 @@ def draw_section(block,d):
     for n,(target,text) in enumerate(sorted(labels,key=lambda l:-l[0][1])):
         _label(block,mx(target),text,(lx,top-n*step),right=mirror)
     _title_bubble(block,d)
-    block.add_text('SECTION EXTENT CROPPED',height=LABEL_H,dxfattribs={'layer':'GR-SECTION-NOTE','insert':(0,sgn*(span+60))})
+    block.add_text('SECTION EXTENT CROPPED',height=_h('note'),dxfattribs={'layer':'GR-SECTION-NOTE','insert':(0,sgn*(span+60))})
 
 
-def _aligned_dim(space,p1,p2,distance,k=1.0):
-    space.add_aligned_dim(p1=p1,p2=p2,distance=distance,text=_dim_text(math.dist(p1,p2)),
-        override={'dimtxt':11*k,'dimasz':3*k,'dimexo':1,'dimexe':2,'dimdec':1,'dimtad':1},
+def _aligned_dim(space,p1,p2,distance,k=None):
+    """Aligned dimension (sloped faces) with the same standard-scale style as _dim."""
+    from drafting_standards import load
+    d=load()['dimensioning']
+    space.add_aligned_dim(p1=p1,p2=p2,distance=distance,
+        override={'dimtxt':_h('dimension'),'dimasz':d['terminator_size_mm']*_N,'dimexo':d['extension_gap_mm']*_N,
+                  'dimexe':d['extension_beyond_mm']*_N,'dimdec':2,'dimzin':8,'dimtad':1,'dimblk':d['terminator'],
+                  'dimlfac':d['display_factor_from_mm'],'dimrnd':0.01,'dimdsep':ord('.')},
         dxfattribs={'layer':'GR-SECTION-DIM'}).render()
 
 
@@ -1508,8 +1662,8 @@ def draw_crown(block,d):
     for group,lx,rt in ((left,-Pt-200,True),(right,sx+260,False)):
         ys=[p[1] for p,_ in group];top,bottom=max(ys)+60,min(ys)-60
         step=(top-bottom)/max(len(group)-1,1)
-        _stack(block,list(sorted(group,key=lambda l:-l[0][1])),lx,top,step,height=LABEL_H*K,right=rt)
-    _title_bubble(block,d,K)
+        _stack(block,list(sorted(group,key=lambda l:-l[0][1])),lx,top,step,right=rt)
+    _title_bubble(block,d)
 
 
 PER_SHEET=2
@@ -1539,34 +1693,151 @@ def _fixing_line(d):
     return f"U: {v['channel_width_mm']:g} x {v['channel_depth_mm']:g} x {v['channel_gauge_mm']:g}"
 
 
+def _fixing_schedule_sheet(doc,package):
+    """FX-01: the approved fixing components per wall group, with their source."""
+    groups=package.get('fixing_schedule') or []
+    if not groups:return
+    lay=doc.layouts.new('FX-01');lay.page_setup(size=(420,297),margins=(10,10,10,10))
+    _a3_title_block(lay,package,'FIXING COMPONENTS - APPROVED','-')
+    lay.add_text('FIXING COMPONENTS - U-CHANNEL SYSTEM',height=5,dxfattribs={'insert':(0,268),'layer':'GR-SECTION-NOTE'})
+    lay.add_text('Approved project data. Sizes, spacing and capacities as per the approved submittal / structural engineer.',height=2.5,dxfattribs={'insert':(0,260)})
+    y=248;n=0
+    for g in groups:
+        lay.add_text('WALLS: '+', '.join(g['walls']),height=2.5,dxfattribs={'insert':(0,y),'layer':'GR-SECTION-LABEL'});y-=5
+        lay.add_text('SOURCE: '+g['source'][:140],height=1.8,dxfattribs={'insert':(0,y),'layer':'GR-SECTION-NOTE'});y-=7
+        for c in g['components']:
+            if y<44:
+                lay.add_text('LIST CONTINUES IN THE PROJECT DATA (JSON)',height=2.5,dxfattribs={'insert':(0,y),'layer':'GR-SECTION-RFI'});return
+            n+=1;lay.add_text(f'{n:02d}',height=2.5,dxfattribs={'insert':(0,y)});lay.add_text(c,height=2.5,dxfattribs={'insert':(12,y)})
+            lay.add_line((0,y-2.5),(290,y-2.5),dxfattribs={'layer':'GR-SECTION-NOTE'});y-=7
+        y-=4
+
+
+CALLOUT_R=7  # callout bubble radius on paper (mm)
+CALLOUT_OFFSET={'JAMB_LEFT':(14,0),'JAMB_RIGHT':(-14,0),'HEAD':(0,-14),'SILL':(0,14),'THRESHOLD':(0,14),'BASE':(0,14)}
+
+
+def _callouts_on_elevations(doc,package):
+    """Detail reference bubbles on the SD elevations (ISO 7519 convention): circle split in two,
+    detail number above, detail sheet below, leader to where the detail applies. Opening details
+    sit inside the (empty) opening; corner and base bubbles outside the facade. A detail still
+    waiting for data gets an RFI bubble at the same place, so the gap is visible on the elevation."""
+    from ezdxf.enums import TextEntityAlignment
+    views=package.get('view_transforms') or {}
+    placed={}  # sheet -> bubble centres already drawn
+    texts_on={}  # sheet -> boxes of the texts already on it
+    for d in package['details']:
+        v=views.get(d.get('elevation'))
+        if not v or 'wall_point_mm' not in d or v['sheet'] not in doc.layouts:continue
+        lay=doc.layouts.get(v['sheet']);wx,wy=d['wall_point_mm']
+        px,py=v['ox']+wx*v['sc'],v['oy']+wy*v['sc']
+        if v.get('callouts')=='outside':  # small-scale view: bubbles in rows outside the facade
+            bx0,by0,bx1,by1=v['bbox'];gap=CALLOUT_R+5
+            side=d['side'];pos=d.get('corner_position')
+            if side=='JAMB_LEFT' or (side in ('WALL_CORNER','INTERNAL_CORNER') and pos=='LEFT'):cx,cy,step=bx0-gap,py,(0,1)
+            elif side=='JAMB_RIGHT' or side in ('WALL_CORNER','INTERNAL_CORNER'):cx,cy,step=bx1+gap,py,(0,1)
+            elif side=='HEAD':cx,cy,step=px,by1+gap,(1,0)
+            else:cx,cy,step=px,by0-gap,(1,0)
+            dx,dy=cx-px,cy-py
+        elif d['side'] in ('WALL_CORNER','INTERNAL_CORNER'):dx,dy=(-18 if d.get('corner_position')=='LEFT' else 18),25
+        elif d['side']=='WALL_BASE':dx,dy=30,-24
+        else:dx,dy=CALLOUT_OFFSET.get(d['side'],(14,0))
+        r=CALLOUT_R;L0=(dx*dx+dy*dy)**.5 or 1;ux,uy=dx/L0,dy/L0
+        if v.get('callouts')=='outside':ux,uy=step  # rows: slide along the facade edge, not further out
+        cx,cy=px+dx,py+dy;taken=placed.setdefault(v['sheet'],[])
+        if v['sheet'] not in texts_on:
+            from drafting_standards import _text_box
+            texts_on[v['sheet']]=[_text_box(t) for t in lay.query('TEXT')]
+        hits_text=lambda cx,cy:any((max(b[0],min(cx,b[2]))-cx)**2+(max(b[1],min(cy,b[3]))-cy)**2<(r+1)**2 for b in texts_on[v['sheet']])
+        rows=v.get('callouts')=='outside';home=(cx,cy)
+        for k in range(24):  # never on another bubble or a text
+            if all((cx-a)**2+(cy-b)**2>=(2*r+1.5)**2 for a,b in taken) and not hits_text(cx,cy):break
+            if rows:  # slide along the facade edge, alternating sides: +1, -1, +2, -2 ...
+                n=(k//2+1)*(1 if k%2==0 else -1);cx,cy=home[0]+ux*(2*r+2)*n,home[1]+uy*(2*r+2)*n
+            else:cx,cy=cx+ux*(2*r+2),cy+uy*(2*r+2)
+        taken.append((cx,cy));dx,dy=cx-px,cy-py
+        layer='GR-RFI' if d['missing'] else 'GR-CALLOUT'
+        lay.add_circle((cx,cy),r,dxfattribs={'layer':layer})
+        lay.add_line((cx-r,cy),(cx+r,cy),dxfattribs={'layer':layer})
+        L=(dx*dx+dy*dy)**.5
+        if L>r:lay.add_line((px,py),(cx-dx/L*r,cy-dy/L*r),dxfattribs={'layer':'GR-LEADER'})
+        number=(package.get('sheet_numbers') or {}).get(d.get('sheet'),d.get('sheet'))
+        top,bottom=('?','RFI') if d['missing'] else (str(d['view']),number)
+        t=lay.add_text(top,height=2.5,dxfattribs={'layer':layer});t.set_placement((cx,cy+1.2),align=TextEntityAlignment.BOTTOM_CENTER)
+        t=lay.add_text(bottom,height=1.8,dxfattribs={'layer':layer});t.set_placement((cx,cy-1.2),align=TextEntityAlignment.TOP_CENTER)
+
+
+def wall_details_kinds():
+    import wall_details
+    return wall_details.KIND_GROUP
+
+
+CELL_W,CELL_H=290,98  # drawing area of one detail band on the A3 DT sheet (mm)
+
+
+def _draw_at_standard_scale(doc,d,cell_h=None):
+    """Draw the detail with annotation sized for a standard scale, then check it fits its cell
+    at that scale; if not, redraw for the next standard scale. Returns (block, n, extents)."""
+    global _N
+    from drafting_standards import choose_scale
+    import wall_details
+    draw={'WALL_CORNER':draw_corner,'WALL_BASE':draw_base,**wall_details.DRAW,
+          'WALL_CROWN':draw_crown,'TYPICAL_VERTICAL':draw_typical,'TYPICAL_HORIZONTAL':draw_typical,
+          'MOVEMENT_JOINT':draw_movement_joint,'EDGE_FIXING':draw_edge_fixing,'SYSTEM_JUNCTION':draw_junction}.get(d['side'],draw_section)
+    if d['side']=='FIRE_STOP' and d.get('fire_stop_schema')=='wall.fire_stops':draw=draw_fire_stop   # wall.fire_stops (level-based)
+    if d['side']=='INTERNAL_CORNER' and d.get('corner_joint')=='BUTT_JOINT':draw=draw_internal_corner  # stated running leg
+    n=5;tried=set()
+    try:
+        while True:
+            _N=n;_DIM_BOXES.pop(d['id'],None);block=doc.blocks.new(d['id']);draw(block,d)
+            bounds=_plot_extents(block)
+            need=choose_scale(min(CELL_W/bounds.size.x,(cell_h or CELL_H)/bounds.size.y))
+            if need<=n or n in tried:
+                return block,n,bounds
+            tried.add(n)
+            for dim in block.query('DIMENSION'):
+                if dim.dxf.hasattr('geometry') and dim.dxf.geometry in doc.blocks:doc.blocks.delete_block(dim.dxf.geometry,safe=False)
+            doc.blocks.delete_block(d['id'],safe=False);n=need
+    finally:
+        _N=5
+
+
 def annotate_package(doc, package):
     from ezdxf import bbox
+    from drafting_standards import scale_label
     colors={'STONE':7,'FRAME':3,'CHANNEL':1,'SUBSTRATE':8,'WATERPROOF':4,'DIM':2,'BREAK':8,'NOTE':7,'RFI':6,'LINK':5,'SEALANT':6,
             'LEADER':5,'LABEL':5,'TITLE':7,'FIXING':1,'INSULATION':51,'MORTAR':9,'SUPPORT':6,'GROUND':8,
-            'ADHESIVE':2,'ANCHOR':1,'BRACKET':1,'FIRESTOP':51,'CLOSURE':1,'SLAB':8}
+            'ADHESIVE':2,'ANCHOR':1,'BRACKET':1,'FIRESTOP':40,'CLOSURE':1,'SLAB':8,'BLOCK':8,'OTHER':4}
     for name,color in colors.items():
         layer='GR-SECTION-'+name
         if layer not in doc.layers:doc.layers.add(layer,color=color)
     m=doc.modelspace();sheet=None
+    dq=package.get('sheet_info',{}).get('style')=='DQ'
+    if dq:  # bands above the DQ title strip (drawing_styles/DQ.json)
+        from house_style_dq import load_style
+        b=load_style()['dt_bands'];band_y,band_h,cell_h=b['y'],b['h'],b['cell_h']
+    else:band_y,band_h,cell_h=[130,1],125,CELL_H
     for i,d in enumerate(package['details']):
         if i%PER_SHEET==0:
             sheet=doc.layouts.new(f'DT-{i//PER_SHEET+1:03d}');sheet.page_setup(size=(420,297),margins=(10,10,10,10))
-            sheet.add_text('STONE CLADDING INTERFACES / COORDINATION DRAFT',height=4,dxfattribs={'insert':(0,272),'layer':'GR-SECTION-NOTE'})
+            _a3_title_block(sheet,package,'DETAIL SECTIONS - STONE CLADDING INTERFACES','AS SHOWN')
+            sheet.add_text('STONE CLADDING INTERFACES / COORDINATION DRAFT',height=5,dxfattribs={'insert':(0,272),'layer':'GR-SECTION-NOTE'})
             sheet.add_text('HDG STEEL / NO SECONDARY FRAME / NOT FOR CONSTRUCTION',height=2.5,dxfattribs={'insert':(0,266),'layer':'GR-SECTION-RFI'})
-            sheet.add_text('Black: stone | Red: U-channel / bracket | Green: frame envelope | Cyan: waterproofing | Magenta: sealant/RFI',height=2,dxfattribs={'insert':(0,261)})
+            sheet.add_text('Black: stone | Red: U-channel / bracket | Green: frame envelope | Cyan: waterproofing | Magenta: sealant/RFI',height=1.8,dxfattribs={'insert':(0,261)})
         d['sheet']=sheet.name;d['view']=i%PER_SHEET+1
         # one detail per full-width band, so labels stay readable when plotted.
         # Layout origin = printable-area corner in AutoCAD (A3 with 10 mm margins -> 400 x 277).
-        x=0;y=130-(i%PER_SHEET)*129;W=400;H=125
+        x=0;y=band_y[i%PER_SHEET];W=400;H=band_h
+        d['cell']=(x,y,W,H)   # frame of this detail on the sheet (visual_check reads it)
         _rect(sheet,x,y,W,H,'GR-SECTION-NOTE')
         title=f"{d['view']} | {d['side']} | {d['opening_id']}"
-        sheet.add_mtext(title,dxfattribs={'insert':(x+4,y+H-4),'width':290,'char_height':3})
-        sheet.add_text(d['id'],height=2,dxfattribs={'insert':(x+4,y+H-11)})
+        sheet.add_mtext(title,dxfattribs={'insert':(x+4,y+H-4),'width':290,'char_height':3.5})
+        sheet.add_text(d['id'],height=1.8,dxfattribs={'insert':(x+4,y+H-11)})
+        summary=[]
         if d['missing']:
             sheet.add_mtext('RFI - GEOMETRY WITHHELD\\P'+', '.join(d['missing']),dxfattribs={'insert':(x+5,y+H-22),'width':380,'char_height':2.5,'layer':'GR-SECTION-RFI'})
         else:
-            block=doc.blocks.new(d['id']);{'WALL_CORNER':draw_corner,'WALL_BASE':draw_base,'WALL_CROWN':draw_crown,'TYPICAL_VERTICAL':draw_typical,'TYPICAL_HORIZONTAL':draw_typical,'MOVEMENT_JOINT':draw_movement_joint,'EDGE_FIXING':draw_edge_fixing,'FIRE_STOP':draw_fire_stop,'SYSTEM_JUNCTION':draw_junction}.get(d['side'],draw_section)(block,d)
-            bounds=_plot_extents(block);width=bounds.size.x;height=bounds.size.y;scale=min(290/width,98/height)
+            block,scale_n,bounds=_draw_at_standard_scale(doc,d,cell_h);scale=1/scale_n
             sheet.add_blockref(block.name,(x+4-bounds.extmin.x*scale,y+13-bounds.extmin.y*scale),dxfattribs={'xscale':scale,'yscale':scale})
             m.add_blockref(block.name,((i%4)*1500,-4000-(i//4)*1500))
             v=d['values']
@@ -1580,11 +1851,11 @@ def annotate_package(doc, package):
                 if 'groove_width_mm' in v:summary.append(f"Groove: {v['groove_width_mm']:g} x {v['groove_depth_mm']:g} mm")
             elif d['side']=='SYSTEM_JUNCTION':
                 summary=[f"Stone: {d['stone_thickness_mm']:g} mm",f"Joint: {v['joint_mm']:g} mm",f"Sealant depth: {v['sealant_depth_mm']:g} mm",f"Backer rod: {v['backer_rod_mm']:g} mm",f"{d['adjacent_kind'].title()} face offset: {v['adjacent_face_offset_mm']:g} mm",f"Cavity: {v['cavity_mm']:g} mm"]
-            elif d['side']=='FIRE_STOP':
+            elif d['side']=='FIRE_STOP' and d.get('fire_stop_schema')=='wall.fire_stops':
                 summary=[f"Slab level: +{v['level_mm']:g} mm",f"Slab edge depth: {v['slab_depth_mm']:g} mm",f"Fire stop depth: {v['firestop_depth_mm']:g} mm",f"Closure: {v['closure_thickness_mm']:g} mm",f"Cavity: {v['cavity_mm']:g} mm",f"Stone: {d['stone_thickness_mm']:g} mm"]
             elif d['side']=='EDGE_FIXING':
                 summary=[f"Stone: {d['stone_thickness_mm']:g} mm",f"Joint: {v['horizontal_joint_mm']:g} mm",f"Groove: {v['groove_width_mm']:g} x {v['groove_depth_mm']:g} mm",f"Anchor: {v['anchor_thickness_mm']:g} mm",f"Engagement: {v['anchor_engagement_mm']:g} mm each stone",'Adhesive: '+d['specs']['adhesive'][:28]]
-            elif d['side'].startswith('TYPICAL_'):
+            elif d['side'] in ('TYPICAL_VERTICAL','TYPICAL_HORIZONTAL'):
                 jf='horizontal_joint_mm' if d['side']=='TYPICAL_VERTICAL' else 'vertical_joint_mm'
                 summary=[f"Stone: {d['stone_thickness_mm']:g} mm",f"Panel module: {v['module_mm']:g} mm",f"Stone size: {v['stone_size_mm']:g} mm",f"Joint: {v[jf]:g} mm",f"Cavity: {v['cavity_mm']:g} mm",_fixing_line(d)]
                 if 'channel_edge_offset_mm' in v:summary.append(f"Channel from panel edge: {v['channel_edge_offset_mm']:g} mm")
@@ -1593,30 +1864,42 @@ def annotate_package(doc, package):
                 if 'groove_width_mm' in v:summary+= [f"Groove: {v['groove_width_mm']:g} x {v['groove_depth_mm']:g} mm",f"Anchor: {v['anchor_thickness_mm']:g} mm, {v['anchor_engagement_mm']:g} mm in"]
             elif d['side']=='MOVEMENT_JOINT':
                 summary=[f"Stone: {d['stone_thickness_mm']:g} mm",f"Movement joint: {v['joint_mm']:g} mm {d['joint_orientation'].lower()}",f"At: {v['position_mm']:g} mm from wall {'left' if d['joint_orientation']=='VERTICAL' else 'bottom'}",f"Sealant depth: {v['sealant_depth_mm']:g} mm",f"Backer rod: {v['backer_rod_mm']:g} mm",f"Cavity: {v['cavity_mm']:g} mm"]
-            elif d['side']=='WALL_CORNER':
-                summary=[f"Stone: {d['stone_thickness_mm']:g} mm",f"Cavity: {v['cavity_mm']:g} mm",f"U: {v['channel_width_mm']:g} x {v['channel_depth_mm']:g} x {v['channel_gauge_mm']:g}",f"Corner: {d['corner_kind']} {d['corner_position']}",'Joint: '+corner_joint_text(d)]
+            elif d['side'] in wall_details_kinds():
+                import wall_details;summary=wall_details.summary(d)
+            elif d['side'] in ('WALL_CORNER','INTERNAL_CORNER'):
+                summary=[f"Stone: {d['stone_thickness_mm']:g} mm",f"Cavity: {v['cavity_mm']:g} mm",_fixing_line(d),f"Corner: {d['corner_kind']} {d['corner_position']}",'Joint: '+corner_joint_text(d)]
             else:
                 summary=[f"Stone: {d['stone_thickness_mm']:g} mm",f"Joint: {v['joint_mm']:g} mm",f"Return: {v['return_depth_mm']:g} mm",f"Frame offset: {v['frame_offset_mm']:g} mm",f"Frame: {v['frame_depth_mm']:g} x {v['frame_width_mm']:g}",f"Cavity: {v['cavity_mm']:g} mm",f"U: {v['channel_width_mm']:g} x {v['channel_depth_mm']:g} x {v['channel_gauge_mm']:g}"]
                 if 'sill_fall_mm' in v:summary.append(f"Fall: {v['sill_fall_mm']:g} mm outward")
                 if 'threshold_level_mm' in v:summary.append(f"Threshold level: {v['threshold_level_mm']:g} mm")
             if v.get('insulation_mm'):summary.append(f"Rockwool: {v['insulation_mm']:g} mm")
-            for n,line in enumerate(summary):sheet.add_text(line,height=2.5,dxfattribs={'insert':(x+300,y+H-20-n*7)})
-            sheet.add_text('DISPLAY NTS / BLOCK 1:1 mm',height=2,dxfattribs={'insert':(x+300,y+11)})
-        foot='Fixing connections / edge machining: design pending' if 'EDGE_AND_GROOVE_DESIGN_PENDING' in d['holds'] else 'Fixing connections / anchor capacity: design pending'
-        sheet.add_text(foot,height=2,dxfattribs={'insert':(x+300,y+5),'layer':'GR-SECTION-RFI'})
+            summary.append(scale_label(scale_n))
+            for n,line in enumerate(summary):  # 2.5 mm, or 1.8 mm when the line would leave the column
+                sheet.add_text(line,height=2.5 if len(line)*2.5*1.05<=98 else 1.8,dxfattribs={'insert':(x+300,y+H-20-n*6)})
+        # right column stays clear of the title block in the bottom-right corner
+        foot=('Fixing: see fixing schedule; edge work pending' if d.get('fixing_approved') else
+              'Fixing connections / edge machining: design pending' if 'EDGE_AND_GROOVE_DESIGN_PENDING' in d['holds'] else
+              'Fixing connections / anchor capacity: design pending')
+        sheet.add_text(foot,height=1.8,dxfattribs={'insert':(x+300,y+H-20-len(summary)*6),'layer':'GR-SECTION-RFI'})
+        if d.get('point_mm') is None:continue  # no verified position on the elevation: no model-space link
         px,py=d['point_mm'];side=d['side'];dx=-150 if side=='JAMB_LEFT' or d.get('corner_position')=='LEFT' else 150
         dy=100 if side in ('HEAD','WALL_CROWN') else (-140 if side in ('SILL','THRESHOLD','BASE','WALL_BASE') else 80)
         layer='GR-SECTION-RFI' if d['missing'] else 'GR-SECTION-LINK'
         m.add_line((px,py),(px+dx,py+dy),dxfattribs={'layer':layer})
         m.add_text(f"{d['sheet']}/{d['view']}",height=25,dxfattribs={'insert':(px+dx,py+dy),'layer':layer})
+    from drafting_standards import fmt_length
+    _fixing_schedule_sheet(doc,package)
+    _callouts_on_elevations(doc,package)
     # Referenced face panel list shares the exact panel IDs and dimensions drawn by the engine.
-    for start in range(0,len(package['panels']),25):
+    for start in ([] if package.get('parts_schedule') else range(0,len(package['panels']),25)):  # DQ: marks on PL + SN instead
         lay=doc.layouts.new(f'CL-{start//25+1:03d}');lay.page_setup(size=(420,297),margins=(10,10,10,10))
-        lay.add_text('FACE PANEL SCHEDULE - DRAFT / NOT FOR CUTTING',height=4,dxfattribs={'insert':(10,274),'layer':'GR-SECTION-RFI'})
-        lay.add_text('ID | WALL | WIDTH x HEIGHT x THICKNESS mm | QTY | AREA m2',height=3,dxfattribs={'insert':(10,261)})
+        _a3_title_block(lay,package,'FACE PANEL SCHEDULE','-')
+        lay.add_text('FACE PANEL SCHEDULE - DRAFT / NOT FOR CUTTING',height=5,dxfattribs={'insert':(10,270),'layer':'GR-SECTION-RFI'})
+        lay.add_text('ID | WALL | WIDTH x HEIGHT cm | THICKNESS mm | QTY | AREA m2',height=3.5,dxfattribs={'insert':(10,261)})
         for n,row in enumerate(package['panels'][start:start+25]):
             # IDs/materials are available verbatim in JSON; bound long CAD labels to cell width.
-            label=f"{row['panel_id']} | {row['wall_id']} | {row['width_mm']:.3f} x {row['height_mm']:.3f} x {row['thickness_mm']:g} | 1 | {row['area_m2']:.6f}"
-            lay.add_mtext(label,dxfattribs={'insert':(10,250-n*8),'width':385,'char_height':2.4})
-        lay.add_text('Face panels only. Returns / copings / grooves / waste excluded.',height=2.5,dxfattribs={'insert':(10,29)})
-        lay.add_text('Saw compensation and separate horizontal/vertical joints require review.',height=2.5,dxfattribs={'insert':(10,19),'layer':'GR-SECTION-RFI'})
+            label=f"{row['panel_id']} | {row['wall_id']} | {fmt_length(row['width_mm'])} x {fmt_length(row['height_mm'])} | {row['thickness_mm']:g} | 1 | {row['area_m2']:.3f}"
+            lay.add_mtext(label,dxfattribs={'insert':(10,250-n*8),'width':385,'char_height':2.5})
+        ny=(44,37) if dq else (29,19)  # clear of the DQ title strip
+        lay.add_text('Face panels only. Returns / copings / grooves / waste excluded.',height=2.5,dxfattribs={'insert':(10,ny[0])})
+        lay.add_text('Saw compensation and separate horizontal/vertical joints require review.',height=2.5,dxfattribs={'insert':(10,ny[1]),'layer':'GR-SECTION-RFI'})

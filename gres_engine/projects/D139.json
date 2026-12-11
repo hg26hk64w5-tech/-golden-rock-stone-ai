@@ -1,0 +1,56 @@
+{
+  "project_code": "D139",
+  "owner": "DOUBLE Q",
+  "client": "M/S APLAGO DESIGN & BUILD",
+  "location": "PALM JUMEIRAH, DUBAI, UAE",
+  "project_no": "DQ-26-801",
+  "sheet_group": 1,
+  "materials": [
+    {
+      "code": "EWMB-01",
+      "description": "BEIGE TRAVERTINE ROMANO CLASSICO 20 MM",
+      "source": "d139_seed.json; DQ-26-801 sheet 1-1 legend"
+    },
+    {
+      "code": "EWST-02",
+      "description": null,
+      "source": "DQ-26-801 sheet 1-1 legend (description not stated on the drawing)"
+    }
+  ],
+  "fixing_components": {
+    "system": "U_CHANNEL",
+    "value": [
+      "ALUMINUM LOAD BEARING L-BRACKET",
+      "ALUMINUM RESTRAINT L-BRACKET",
+      "STAINLESS STEEL WEDGE ANCHOR",
+      "AUR 10 UNIVERSAL FRAME ANCHOR",
+      "STAINLESS STEEL FACADE SCREW",
+      "STAINLESS STEEL SQUARE WASHER",
+      "STAINLESS STEEL COLLAR PIN",
+      "STAINLESS STEEL HEX NUT",
+      "SPRING NUT",
+      "STAINLESS STEEL FLAT BOLT",
+      "U CHANNEL"
+    ],
+    "verified": true,
+    "source": "DQ-26-801 SHEETS 1-10 / 1-11 REV 2 (ENG. KHALIL) - APPROVED PER CLIENT INSTRUCTION 2026-12-09"
+  },
+  "notes": [
+    "Wedge anchor: concrete substrate; universal frame anchor / facade screw: AAC block substrate (per sheet 1-10 / 1-11).",
+    "Sizes, spacing and capacities are not stated on the reference drawing: as per the approved submittal."
+  ],
+  "drawing_style": "DQ",
+  "owner_details": [
+    "FOR MARBLE & STONE TRADING",
+    "& GENERAL MAINTENANCE",
+    "+971 54 535 3600",
+    "P.O.BOX 133573, ABU DHABI, UAE",
+    "WWW.DQ-AE.COM"
+  ],
+  "substrate": {
+    "value": "CONCRETE AND AAC BLOCK (MIXED)",
+    "verified": true,
+    "source": "Client decision 2026-12-10: walls are concrete and block; drawing unaffected",
+    "anchor_rule": "ANCHOR TYPE AT EACH FIXING PER SUBSTRATE FOUND ON SITE: WEDGE ANCHOR IN CONCRETE, UNIVERSAL FRAME ANCHOR / FACADE SCREW IN AAC BLOCK (DQ-26-801 SHEETS 1-10 / 1-11). SIZES, SPACING AND CAPACITY AS PER THE APPROVED SUBMITTAL."
+  }
+}

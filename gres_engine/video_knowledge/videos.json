@@ -1,0 +1,1656 @@
+{
+ "meta": {
+  "version": "1.0.0",
+  "scope": "Lessons distilled from the reference videos reviewed for Golden Rock (see the golden-rock-stone-detailing skill). Site-practice figures are checks and typical values only, never design values: project data and the structural engineer always govern.",
+  "kinds": {
+   "PRINCIPLE": "A rule the drawing and the method must respect.",
+   "STEP": "A step of a sequence (installation or drafting).",
+   "TYPICAL": "A typical site-practice size or ratio, used only to flag a value for review.",
+   "CHECK": "An inspection item."
+  }
+ },
+ "videos": {
+  "V-MANARA": {
+   "title": "Ventilated Facade System - Stone Cladding Brackets and Anchors",
+   "channel": "Manarat Al-Tanfeedh",
+   "url": "https://www.youtube.com/watch?v=uubBX2lExvU",
+   "language": "ar"
+  },
+  "V-LONDONSTONE": {
+   "title": "Natural Stone Paving Installation",
+   "channel": "London Stone",
+   "url": "https://www.youtube.com/watch?v=i4-s66MW6qg",
+   "language": "en"
+  },
+  "V-BILIBILI": {
+   "title": "Wall elevation: external stone dry-hang and steel frame (cost-estimating course)",
+   "channel": "bilibili",
+   "url": "https://www.bilibili.com/video/BV1cP411a7qA/",
+   "language": "zh"
+  },
+  "V-BUILDCON": {
+   "title": "External Stone Cladding with mechanical method",
+   "channel": "Building Construction | Civil Engineers",
+   "url": "https://www.youtube.com/watch?v=8uw0NYscPbc",
+   "language": "en"
+  },
+  "V-HANDASA": {
+   "title": "Mechanical stone installation method",
+   "channel": "Handasa wa Binaa",
+   "url": "https://www.youtube.com/watch?v=hQia7RcrMWE",
+   "language": "ar"
+  },
+  "V-SALAMA": {
+   "title": "Mechanical marble installation 2023",
+   "channel": "Eng. Mohamed Salama",
+   "url": "https://www.youtube.com/watch?v=kIWucR_f9f0",
+   "language": "ar",
+   "note": "Auto captions; some part names were lost."
+  },
+  "V-RAYCHEUNG": {
+   "title": "Stone cladding",
+   "channel": "Ray Cheung",
+   "url": "https://www.youtube.com/watch?v=5T2UYchtOmU",
+   "language": "en"
+  },
+  "V-TECTICONISM": {
+   "title": "Stone Shop Drawing",
+   "channel": "Tecticonism Studio",
+   "url": "https://www.youtube.com/watch?v=sdS6mknMxj4",
+   "language": "none",
+   "note": "No narration; workflow read from on-screen commands."
+  },
+  "V-CWCOURSE": {
+   "title": "幕墙设计师高效精品课 (Efficient Premium Course for Curtain Wall Designers, 28 episodes, ~12 h)",
+   "channel": "自由时光室",
+   "url": "https://www.bilibili.com/video/BV1gCSkBZETM/",
+   "language": "zh",
+   "note": "Learned from the AI Chinese subtitles of the stone-related episodes (5-12, 16, 18, 19, 21, 22). Chinese practice (JGJ 102 / JGJ 133): checks to question, never values to draw. Glass, metal, history and episode 17 not used."
+  }
+ },
+ "lessons": [
+  {
+   "id": "MECHANICAL_FIXING_EXTERNAL",
+   "kind": "PRINCIPLE",
+   "topic": "fixing_method",
+   "rule": "External cladding is fixed mechanically (dry). Adhesive or wet (mortar) fixing alone is an interior / low-rise option only: wind, self-weight and impact need a positive support.",
+   "ar": "الواجهات الخارجية تُركّب ميكانيكياً (جاف). اللصق أو التركيب بالمونة وحده للداخل أو للارتفاعات المنخفضة فقط.",
+   "sources": [
+    [
+     "V-MANARA",
+     "0:00",
+     "1:43"
+    ],
+    [
+     "V-RAYCHEUNG",
+     "0:44",
+     "1:08"
+    ],
+    [
+     "V-BUILDCON",
+     "1:00",
+     "1:19"
+    ]
+   ],
+   "keywords": [
+    "mechanical",
+    "dry",
+    "wet",
+    "adhesive",
+    "ميكانيكي",
+    "لصق",
+    "مونة",
+    "جاف"
+   ]
+  },
+  {
+   "id": "WATERPROOF_BEFORE_ANCHORS",
+   "kind": "STEP",
+   "topic": "sequence",
+   "rule": "Close wall gaps and plaster, apply the waterproofing / bitumen coat, then fix anchors and channels, then the stone.",
+   "ar": "اغلاق فتحات الجدار واللياسة، ثم العزل المائي، ثم الأنكورات والقنوات، ثم الحجر.",
+   "sources": [
+    [
+     "V-RAYCHEUNG",
+     "1:24",
+     "2:25"
+    ],
+    [
+     "V-HANDASA",
+     "0:00",
+     "0:30"
+    ],
+    [
+     "V-MANARA",
+     "4:35",
+     "5:38"
+    ],
+    [
+     "V-BUILDCON",
+     "2:28",
+     "2:48"
+    ]
+   ],
+   "keywords": [
+    "waterproofing",
+    "bitumen",
+    "plaster",
+    "sequence",
+    "عزل",
+    "لياسة",
+    "تسلسل"
+   ]
+  },
+  {
+   "id": "ROCKWOOL_ONLY_IF_SPECIFIED",
+   "kind": "PRINCIPLE",
+   "topic": "insulation",
+   "rule": "Rockwool behind the stone only where the project specifies it.",
+   "ar": "الصوف الصخري خلف الحجر فقط إذا نص عليه المشروع.",
+   "sources": [
+    [
+     "V-HANDASA",
+     "0:00",
+     "0:30"
+    ]
+   ],
+   "keywords": [
+    "rockwool",
+    "insulation",
+    "صوف صخري",
+    "عزل حراري"
+   ]
+  },
+  {
+   "id": "MOCKUP_FIRST",
+   "kind": "STEP",
+   "topic": "sequence",
+   "rule": "Install and approve a mock-up panel before production.",
+   "ar": "تركيب عينة (موك أب) واعتمادها قبل الإنتاج.",
+   "sources": [
+    [
+     "V-BUILDCON",
+     "1:19",
+     "1:27"
+    ]
+   ],
+   "keywords": [
+    "mock-up",
+    "sample",
+    "عينة",
+    "موك اب"
+   ]
+  },
+  {
+   "id": "BOTTOM_COURSE_FIRST",
+   "kind": "STEP",
+   "topic": "sequence",
+   "rule": "Install the bottom course first and work upwards; every course sits on a support below it, so the wall needs a starter support at the first course.",
+   "ar": "البدء بالصف السفلي والصعود للأعلى؛ كل صف يرتكز على دعم تحته، والصف الأول يحتاج دعم بداية.",
+   "sources": [
+    [
+     "V-RAYCHEUNG",
+     "1:24",
+     "2:25"
+    ]
+   ],
+   "keywords": [
+    "first course",
+    "starter",
+    "base",
+    "الصف الأول",
+    "قاعدة"
+   ]
+  },
+  {
+   "id": "FIRST_COURSE_MORTAR_BACKED",
+   "kind": "PRINCIPLE",
+   "topic": "base",
+   "rule": "The lowest zone (about 1.5 m) / first course is backed with mortar against impact; the mortar colour matches the stone.",
+   "ar": "المنطقة السفلية (حوالي 1.5 م) أو الصف الأول يُملأ خلفه بالمونة ضد الصدمات، بلون مطابق للحجر.",
+   "sources": [
+    [
+     "V-MANARA",
+     "6:19",
+     "7:44"
+    ],
+    [
+     "V-HANDASA",
+     "0:00",
+     "0:30"
+    ]
+   ],
+   "keywords": [
+    "mortar",
+    "impact",
+    "backfill",
+    "مونة",
+    "صدمات"
+   ]
+  },
+  {
+   "id": "SUPPORT_BELOW_RESTRAINT_ABOVE",
+   "kind": "PRINCIPLE",
+   "topic": "fixing",
+   "rule": "Each stone is supported from below (load-bearing) and restrained from above (wind suction / overturning). Label which each fixing is.",
+   "ar": "كل حجر يُحمل من الأسفل (تحميل) ويُثبت من الأعلى (تقييد ضد الرياح والانقلاب).",
+   "sources": [
+    [
+     "V-SALAMA",
+     "0:46",
+     "1:01"
+    ],
+    [
+     "V-RAYCHEUNG",
+     "3:04",
+     "3:29"
+    ],
+    [
+     "V-BUILDCON",
+     "3:45",
+     null
+    ]
+   ],
+   "keywords": [
+    "support",
+    "restraint",
+    "overturning",
+    "load-bearing",
+    "حمل",
+    "تقييد",
+    "انقلاب"
+   ]
+  },
+  {
+   "id": "DESIGN_LOADS",
+   "kind": "PRINCIPLE",
+   "topic": "loads",
+   "rule": "Name the design loads on the drawing: dead load, wind pressure and suction, dynamic / impact load. Sizes stay DESIGN PENDING until the structural engineer confirms.",
+   "ar": "تذكر الأحمال: الوزن الذاتي، ضغط وسحب الرياح، الأحمال الديناميكية والصدمات. المقاسات معلقة حتى يعتمدها الإنشائي.",
+   "sources": [
+    [
+     "V-RAYCHEUNG",
+     "3:04",
+     "3:29"
+    ]
+   ],
+   "keywords": [
+    "load",
+    "wind",
+    "dead load",
+    "أحمال",
+    "رياح"
+   ]
+  },
+  {
+   "id": "TOLERANCE_ADJUSTMENT",
+   "kind": "PRINCIPLE",
+   "topic": "fixing",
+   "rule": "Walls are never perfectly plumb: fixings need adjustment (slotted holes, channel systems allowing vertical repositioning).",
+   "ar": "الجدران ليست شاقولية تماماً: التثبيت يحتاج قابلية ضبط (ثقوب مشقوقة، قنوات تسمح بالضبط الرأسي).",
+   "sources": [
+    [
+     "V-RAYCHEUNG",
+     "2:34",
+     "2:49"
+    ],
+    [
+     "V-RAYCHEUNG",
+     "4:53",
+     "5:19"
+    ]
+   ],
+   "keywords": [
+    "tolerance",
+    "slot",
+    "adjust",
+    "تفاوت",
+    "ضبط",
+    "مشقوق"
+   ]
+  },
+  {
+   "id": "PIN_SUPPORT_RISK",
+   "kind": "PRINCIPLE",
+   "topic": "fixing",
+   "rule": "Pin (dowel) support is hard to install when holes are drilled before the wall is checked; prefer slotted / channel anchors.",
+   "ar": "التثبيت بالمسامير (البن) صعب إذا ثُقبت الحجارة قبل فحص الجدار؛ الأفضل القنوات أو الأنكورات المشقوقة.",
+   "sources": [
+    [
+     "V-RAYCHEUNG",
+     "3:38",
+     "4:24"
+    ]
+   ],
+   "keywords": [
+    "pin",
+    "dowel",
+    "بن",
+    "مسمار"
+   ]
+  },
+  {
+   "id": "GROOVE_CUTTER_NOT_GRINDER",
+   "kind": "PRINCIPLE",
+   "topic": "stone_edge",
+   "rule": "The kerf in the stone edge is narrow and straight, cut with a proper groove cutter; never widened with an angle grinder or the anchor can pull out.",
+   "ar": "مجرى الحجر ضيق ومستقيم بماكينة مجاري مخصصة؛ لا يُوسع بالصاروخ (الجلخ) وإلا ينخلع الأنكور.",
+   "sources": [
+    [
+     "V-SALAMA",
+     "1:05",
+     "1:26"
+    ]
+   ],
+   "keywords": [
+    "groove",
+    "kerf",
+    "grinder",
+    "مجرى",
+    "حز",
+    "صاروخ",
+    "قص",
+    "ماكينة",
+    "cut",
+    "cutter"
+   ]
+  },
+  {
+   "id": "ANCHOR_HALF_IN_GROOVE_BONDED",
+   "kind": "PRINCIPLE",
+   "topic": "stone_edge",
+   "rule": "The anchor leg goes about half into the stone groove and the groove is filled with the approved adhesive so stone and anchor act as one piece.",
+   "ar": "رجل الأنكور تدخل حوالي النصف في مجرى الحجر ويُملأ المجرى بالمادة اللاصقة المعتمدة ليصبحا قطعة واحدة.",
+   "sources": [
+    [
+     "V-SALAMA",
+     "0:31",
+     "0:46"
+    ],
+    [
+     "V-BUILDCON",
+     "1:27",
+     "2:21"
+    ]
+   ],
+   "keywords": [
+    "anchor",
+    "adhesive",
+    "groove",
+    "أنكور",
+    "لاصق",
+    "مجرى"
+   ]
+  },
+  {
+   "id": "LEVEL_LEG_BEFORE_TIGHTENING",
+   "kind": "STEP",
+   "topic": "fixing",
+   "rule": "Set the bracket leg level before tightening.",
+   "ar": "ضبط استواء رجل الزاوية قبل الربط النهائي.",
+   "sources": [
+    [
+     "V-SALAMA",
+     "0:46",
+     "1:01"
+    ]
+   ],
+   "keywords": [
+    "level",
+    "bracket",
+    "ميزان",
+    "زاوية"
+   ]
+  },
+  {
+   "id": "CAVITY_ABOUT_40",
+   "kind": "TYPICAL",
+   "topic": "cavity",
+   "rule": "Typical cavity in the angle-and-groove method is about 4 cm.",
+   "ar": "الفراغ خلف الحجر في طريقة الزاوية والمجرى حوالي 4 سم.",
+   "sources": [
+    [
+     "V-BUILDCON",
+     "2:28",
+     "2:48"
+    ]
+   ],
+   "keywords": [
+    "cavity",
+    "gap",
+    "فراغ"
+   ],
+   "value": {
+    "cavity_mm": 40
+   }
+  },
+  {
+   "id": "RAIL_BRACKETS",
+   "kind": "TYPICAL",
+   "topic": "rail_system",
+   "rule": "Wall brackets L about 80 x 80 x 3; end brackets with two ~30 mm slotted holes to the rail; intermediate brackets mid-span; bracket spacing up to about 1.3 m.",
+   "ar": "زوايا الجدار حوالي 80×80×3، فتحات مشقوقة ~30 مم، زوايا وسطية، والمسافة بين الزوايا حتى 1.3 م تقريباً.",
+   "sources": [
+    [
+     "V-MANARA",
+     "1:43",
+     "2:46"
+    ]
+   ],
+   "keywords": [
+    "bracket",
+    "زاوية",
+    "كانة"
+   ],
+   "value": {
+    "bracket_spacing_max_mm": 1300,
+    "slot_length_mm": 30
+   }
+  },
+  {
+   "id": "RAILS",
+   "kind": "TYPICAL",
+   "topic": "rail_system",
+   "rule": "Rails U or C (e.g. 40x40x4, 30x30x3), lengths 1-6 m, 10-20 mm gap between rail ends for expansion; hot-dip galvanised usual, stainless best, cold galvanised not preferred.",
+   "ar": "القضبان U أو C بطول 1-6 م، فاصل تمدد 10-20 مم بين نهاياتها، جلفنة على الساخن، الستانلس أفضل، الجلفنة على البارد غير مفضلة.",
+   "sources": [
+    [
+     "V-MANARA",
+     "2:46",
+     "3:30"
+    ]
+   ],
+   "keywords": [
+    "rail",
+    "channel",
+    "galvanised",
+    "قضبان",
+    "مجرى",
+    "جلفنة"
+   ],
+   "value": {
+    "rail_length_min_mm": 1000,
+    "rail_length_max_mm": 6000,
+    "rail_end_gap_min_mm": 10,
+    "rail_end_gap_max_mm": 20
+   }
+  },
+  {
+   "id": "HOOKS_AND_PINS",
+   "kind": "TYPICAL",
+   "topic": "rail_system",
+   "rule": "Stone hooks 2-4 mm with a 10 mm pin hole and a 10 x 20 adjustment slot; pins about 50 mm stainless set in adhesive; stone not thinner than 30 mm in the pinned method.",
+   "ar": "الكلبسات 2-4 مم بثقب 10 مم وفتحة ضبط 10×20، مسامير ستانلس حوالي 50 مم باللاصق، والحجر لا يقل عن 30 مم في طريقة المسامير.",
+   "sources": [
+    [
+     "V-MANARA",
+     "3:30",
+     "4:35"
+    ]
+   ],
+   "keywords": [
+    "hook",
+    "pin",
+    "clip",
+    "كلبس",
+    "مسمار"
+   ],
+   "value": {
+    "min_pinned_stone_mm": 30,
+    "hook_thickness_min_mm": 2,
+    "hook_thickness_max_mm": 4
+   }
+  },
+  {
+   "id": "QUANTITIES_PER_M2",
+   "kind": "TYPICAL",
+   "topic": "takeoff",
+   "rule": "Rough quantities per m2: about 2.5 m of rail, 5 brackets, 8 hooks. Panel weight = L x W x t x ~2,700 kg/m3.",
+   "ar": "كميات تقريبية لكل م2: 2.5 م قضبان، 5 زوايا، 8 كلبسات. وزن اللوح = الطول × العرض × السماكة × 2700 كغ/م3.",
+   "sources": [
+    [
+     "V-MANARA",
+     "5:38",
+     "6:19"
+    ]
+   ],
+   "keywords": [
+    "quantity",
+    "weight",
+    "كميات",
+    "وزن"
+   ]
+  },
+  {
+   "id": "INSPECTION",
+   "kind": "CHECK",
+   "topic": "inspection",
+   "rule": "Membrane continuous; frame plumb and level; hooks tight; panels do not move when pushed; joints equal, aligned and sealed; built as the shop drawings.",
+   "ar": "العزل مستمر؛ الهيكل شاقولي ومستوٍ؛ الكلبسات مربوطة؛ الألواح لا تتحرك عند الدفع؛ الفواصل متساوية ومستقيمة ومعبأة؛ مطابق للمخططات.",
+   "sources": [
+    [
+     "V-MANARA",
+     "6:19",
+     "7:44"
+    ]
+   ],
+   "keywords": [
+    "inspection",
+    "check",
+    "فحص",
+    "استلام"
+   ]
+  },
+  {
+   "id": "FRAME_FROM_NODE_DETAIL",
+   "kind": "PRINCIPLE",
+   "topic": "steel_frame",
+   "rule": "Frame member sections come from the project node detail (e.g. tube 80x40x4 verticals, L50x5 angles), never by eye.",
+   "ar": "مقاطع الهيكل من تفصيلة العقدة في المشروع (مثل مواسير 80×40×4 وزوايا L50×5)، وليس بالعين.",
+   "sources": [
+    [
+     "V-BILIBILI",
+     "0:38",
+     "1:08"
+    ]
+   ],
+   "keywords": [
+    "frame",
+    "tube",
+    "angle",
+    "هيكل",
+    "مواسير",
+    "حديد"
+   ]
+  },
+  {
+   "id": "FRAME_LEVEL_OFFSET",
+   "kind": "PRINCIPLE",
+   "topic": "steel_frame",
+   "rule": "Member insertion is its centre line: offset it from the wall by member depth (half to the centre line) and keep stone thickness in front.",
+   "ar": "نقطة إدراج العضو هي محوره: تُزاح بعمق العضو وسماكة الحجر.",
+   "sources": [
+    [
+     "V-BILIBILI",
+     "2:35",
+     "3:11"
+    ]
+   ],
+   "keywords": [
+    "offset",
+    "level",
+    "إزاحة",
+    "منسوب"
+   ]
+  },
+  {
+   "id": "FRAME_MODULE_NO_OPENINGS",
+   "kind": "PRINCIPLE",
+   "topic": "steel_frame",
+   "rule": "Horizontal angles are arrayed at the panel module (panel height + joint, e.g. 575 mm); no framing across window and door openings.",
+   "ar": "الزوايا الأفقية تُكرر بموديول اللوح (الارتفاع + الفاصل، مثل 575 مم)؛ لا هيكل داخل فتحات الشبابيك والأبواب.",
+   "sources": [
+    [
+     "V-BILIBILI",
+     "4:23",
+     "5:12"
+    ]
+   ],
+   "keywords": [
+    "module",
+    "array",
+    "opening",
+    "موديول",
+    "فتحات"
+   ]
+  },
+  {
+   "id": "FRAME_PIECEWISE_TAKEOFF",
+   "kind": "PRINCIPLE",
+   "topic": "steel_frame",
+   "rule": "Members drawn continuous are fine for a rough count; for an exact take-off draw each piece between crossings. Report stone face area (m2) and steel weight (kg) from the same drawing.",
+   "ar": "الرسم المستمر للحصر التقريبي؛ للحصر الدقيق تُرسم كل قطعة بين التقاطعات. يُستخرج مسطح الحجر (م2) ووزن الحديد (كغ) من نفس الرسم.",
+   "sources": [
+    [
+     "V-BILIBILI",
+     "3:16",
+     "4:08"
+    ],
+    [
+     "V-BILIBILI",
+     "5:15",
+     "8:10"
+    ]
+   ],
+   "keywords": [
+    "takeoff",
+    "weight",
+    "area",
+    "حصر",
+    "وزن",
+    "مسطح"
+   ]
+  },
+  {
+   "id": "DRAW_OVER_ARCHITECT",
+   "kind": "STEP",
+   "topic": "drafting",
+   "rule": "Start from the architect's drawing and draw over it; draw the stone as a closed outline (LINE/PLINE), then MOVE, TRIM, STRETCH to the real conditions.",
+   "ar": "البداية من مخطط المعماري والرسم فوقه؛ الحجر شكل مغلق ثم MOVE و TRIM و STRETCH للظروف الحقيقية.",
+   "sources": [
+    [
+     "V-TECTICONISM",
+     "0:05",
+     "1:15"
+    ]
+   ],
+   "keywords": [
+    "draw",
+    "trim",
+    "stretch",
+    "رسم",
+    "معماري"
+   ]
+  },
+  {
+   "id": "LABEL_DIM_TAG_HATCH",
+   "kind": "STEP",
+   "topic": "drafting",
+   "rule": "Finish with multileader labels, dimensions, material tag, then hatch; show section and elevation together.",
+   "ar": "الإنهاء بالتسميات (MLEADER) والأبعاد وكود المادة ثم التهشير؛ القطاع والواجهة معاً.",
+   "sources": [
+    [
+     "V-TECTICONISM",
+     "1:45",
+     "2:18"
+    ],
+    [
+     "V-RAYCHEUNG",
+     "5:35",
+     "5:51"
+    ]
+   ],
+   "keywords": [
+    "label",
+    "hatch",
+    "dimension",
+    "تهشير",
+    "أبعاد",
+    "تسمية"
+   ]
+  },
+  {
+   "id": "PAVING_SUB_BASE",
+   "kind": "TYPICAL",
+   "topic": "paving",
+   "rule": "Excavate, geotextile, compacted Type 1 sub-base at least 100 mm (more for driveways or poor ground), compacted in 50-75 mm layers.",
+   "ar": "حفر، جيوتكستايل، طبقة أساس Type 1 مدموكة 100 مم على الأقل، تُدمك على طبقات 50-75 مم.",
+   "sources": [
+    [
+     "V-LONDONSTONE",
+     "0:21",
+     "1:01"
+    ]
+   ],
+   "keywords": [
+    "paving",
+    "sub-base",
+    "بلاط",
+    "أساس",
+    "دمك"
+   ],
+   "value": {
+    "sub_base_min_mm": 100,
+    "layer_min_mm": 50,
+    "layer_max_mm": 75
+   }
+  },
+  {
+   "id": "PAVING_FALLS_ON_STRINGS",
+   "kind": "PRINCIPLE",
+   "topic": "paving",
+   "rule": "Set falls on the strings before laying; a spirit level is only a guide on riven stone. Show falls with arrows and % on the drawing.",
+   "ar": "الميول تُضبط على الخيوط قبل التركيب؛ ويُوضح الميل بأسهم ونسبة مئوية في المخطط.",
+   "sources": [
+    [
+     "V-LONDONSTONE",
+     "1:01",
+     "1:42"
+    ]
+   ],
+   "keywords": [
+    "fall",
+    "slope",
+    "ميل",
+    "ميول",
+    "بلاط",
+    "paving"
+   ]
+  },
+  {
+   "id": "PAVING_FULL_BED_PRIMER",
+   "kind": "PRINCIPLE",
+   "topic": "paving",
+   "rule": "Full mortar bed (no dabs), bond slurry / primer on the back of each slab (not its edges), tap down to the strings.",
+   "ar": "فرشة مونة كاملة (بدون نقاط)، ومادة ربط على ظهر البلاطة وليس الحواف.",
+   "sources": [
+    [
+     "V-LONDONSTONE",
+     "1:42",
+     "2:44"
+    ]
+   ],
+   "keywords": [
+    "bed",
+    "mortar",
+    "primer",
+    "فرشة",
+    "مونة",
+    "بلاط",
+    "paving"
+   ]
+  },
+  {
+   "id": "PAVING_JOINTS",
+   "kind": "TYPICAL",
+   "topic": "paving",
+   "rule": "Mix stone from several crates; joints about 10-15 mm, consistent, filled fully.",
+   "ar": "خلط الحجر من عدة صناديق؛ فواصل 10-15 مم متساوية ومعبأة بالكامل.",
+   "sources": [
+    [
+     "V-LONDONSTONE",
+     "3:04",
+     null
+    ]
+   ],
+   "keywords": [
+    "joint",
+    "فاصل",
+    "فواصل",
+    "بلاط",
+    "paving"
+   ],
+   "value": {
+    "joint_min_mm": 10,
+    "joint_max_mm": 15
+   }
+  },
+  {
+   "id": "LOAD_PATH",
+   "kind": "PRINCIPLE",
+   "topic": "structure",
+   "rule": "Load path: panel -> anchor -> rail/transom -> mullion -> bracket -> embed/anchor -> structure. The facade carries its own weight, wind and (where required) seismic load and must allow movement relative to the structure.",
+   "ar": "مسار الأحمال: اللوح ← المرساة ← المجرى/العرضي ← القائم ← الكانة ← القطعة المزروعة/الأنكور ← الهيكل. الواجهة تحمل وزنها والرياح والزلازل عند الطلب، وتسمح بالحركة نسبة للهيكل.",
+   "sources": [
+    {
+     "video": "V-CWCOURSE",
+     "episodes": [
+      5,
+      6
+     ]
+    }
+   ],
+   "keywords": [
+    "load path",
+    "structure",
+    "movement",
+    "مسار الأحمال",
+    "هيكل",
+    "حركة"
+   ]
+  },
+  {
+   "id": "CLEAN_ARCHITECT_DRAWINGS",
+   "kind": "STEP",
+   "topic": "drawing_prep",
+   "rule": "Save a copy first and never edit the received file. Clean plans/elevations (delete interior walls, hatches, furniture, unrelated dimensions; keep axes, structure, openings and anything affecting the facade). One title block, scale, text and dimension style.",
+   "ar": "احفظ نسخة أولاً ولا تعدل الملف المستلم. نظف المساقط والواجهات (احذف الجدران الداخلية والتهشير والأثاث والأبعاد غير المتعلقة؛ أبقِ المحاور والهيكل والفتحات). لوحة عنوان ومقياس وأنماط نص وأبعاد موحدة.",
+   "sources": [
+    {
+     "video": "V-CWCOURSE",
+     "episodes": [
+      7,
+      8,
+      9
+     ]
+    }
+   ],
+   "keywords": [
+    "clean",
+    "copy",
+    "title block",
+    "تنظيف",
+    "نسخة",
+    "لوحة العنوان"
+   ]
+  },
+  {
+   "id": "READ_DESIGN_NOTES",
+   "kind": "STEP",
+   "topic": "drawing_prep",
+   "rule": "Read the design notes: building height, wind pressure and return period, terrain category, seismic class, fire rating, energy requirements.",
+   "ar": "اقرأ ملاحظات التصميم: ارتفاع المبنى، ضغط الرياح وفترة الرجوع، فئة التضاريس، الزلازل، تصنيف الحريق، متطلبات الطاقة.",
+   "sources": [
+    {
+     "video": "V-CWCOURSE",
+     "episodes": [
+      7,
+      8,
+      9
+     ]
+    }
+   ],
+   "keywords": [
+    "design notes",
+    "wind",
+    "seismic",
+    "fire",
+    "ملاحظات التصميم",
+    "رياح",
+    "زلازل",
+    "حريق"
+   ]
+  },
+  {
+   "id": "CROSS_CHECK_DRAWINGS",
+   "kind": "PRINCIPLE",
+   "topic": "drawing_prep",
+   "rule": "Check the architect's drawings against each other (plan vs elevation vs structure, axis-to-edge distances). Every mismatch is an RFI; until answered follow the architectural drawing and say so.",
+   "ar": "قارن مخططات المعماري ببعضها (مسقط/واجهة/إنشائي، مسافات المحاور للحواف). كل اختلاف = RFI، وحتى الرد نتبع المعماري ونذكر ذلك.",
+   "sources": [
+    {
+     "video": "V-CWCOURSE",
+     "episodes": [
+      7,
+      8,
+      9
+     ]
+    }
+   ],
+   "keywords": [
+    "mismatch",
+    "rfi",
+    "cross check",
+    "تعارض",
+    "مطابقة",
+    "استفسار"
+   ]
+  },
+  {
+   "id": "TYPICAL_NODES_FIRST",
+   "kind": "STEP",
+   "topic": "nodes",
+   "rule": "Fix the build-up with the typical horizontal and vertical nodes first (standoff, steel clearance to structure, bracket, rail, anchor, stone); draw the grid from the nodes; non-standard edge nodes after the typical ones.",
+   "ar": "ثبّت طبقات القطاع بالعقد النموذجية الأفقية والرأسية أولاً، ثم ارسم الشبكة منها، والعقد الخاصة (زوايا، التقاء مع زجاج/معدن) بعدها.",
+   "sources": [
+    {
+     "video": "V-CWCOURSE",
+     "episodes": [
+      7,
+      8,
+      9
+     ]
+    }
+   ],
+   "keywords": [
+    "node",
+    "typical",
+    "build-up",
+    "عقدة",
+    "عقد",
+    "نموذجي"
+   ]
+  },
+  {
+   "id": "STANDOFF_AND_STEEL_CLEARANCE",
+   "kind": "TYPICAL",
+   "topic": "nodes",
+   "rule": "Stone face to structure typically 200-300 mm in that practice (take it from the project); steel at least about 40 mm off the structure.",
+   "ar": "المسافة من وجه الحجر للهيكل عادة 200-300 مم في تلك الممارسة (تؤخذ من المشروع)؛ الحديد لا يقل عن 40 مم عن الهيكل.",
+   "sources": [
+    {
+     "video": "V-CWCOURSE",
+     "episodes": [
+      7,
+      8,
+      9
+     ]
+    }
+   ],
+   "keywords": [
+    "standoff",
+    "clearance",
+    "cavity",
+    "المسافة",
+    "بعد الحديد"
+   ],
+   "value": {
+    "standoff_min_mm": 200,
+    "standoff_max_mm": 300,
+    "steel_to_structure_min_mm": 40
+   }
+  },
+  {
+   "id": "NAMED_BLOCKS_FIXED_INSERTION",
+   "kind": "PRINCIPLE",
+   "topic": "nodes",
+   "rule": "Draw each node from named blocks (stone, channel/angle, anchor, bolt set, bracket, embed) with the insertion point on a fixed reference, so a later size change does not move the build-up.",
+   "ar": "ارسم كل عقدة من بلوكات مسماة (حجر، مجرى/زاوية، مرساة، طقم براغي، كانة، قطعة مزروعة) بنقطة إدراج على مرجع ثابت حتى لا يتحرك القطاع عند تغيير مقاس.",
+   "sources": [
+    {
+     "video": "V-CWCOURSE",
+     "episodes": [
+      7,
+      8,
+      9
+     ]
+    }
+   ],
+   "keywords": [
+    "block",
+    "insertion",
+    "بلوك",
+    "نقطة الإدراج"
+   ]
+  },
+  {
+   "id": "BOTTOM_TOP_CLOSURES",
+   "kind": "PRINCIPLE",
+   "topic": "nodes",
+   "rule": "Keep the bottom of the facade about 20 mm off the slab/ground. Fire and smoke stop at every slab edge (rockwool + 1.5 mm galvanised closure).",
+   "ar": "أسفل الواجهة يبعد حوالي 20 مم عن البلاطة/الأرض. عازل حريق ودخان عند كل حافة بلاطة (صوف صخري + صاج مجلفن 1.5 مم).",
+   "sources": [
+    {
+     "video": "V-CWCOURSE",
+     "episodes": [
+      7,
+      8,
+      9
+     ]
+    }
+   ],
+   "keywords": [
+    "bottom",
+    "fire stop",
+    "slab edge",
+    "الأسفل",
+    "عازل حريق",
+    "حافة البلاطة"
+   ],
+   "value": {
+    "bottom_clearance_mm": 20,
+    "fire_stop_sheet_mm": 1.5
+   }
+  },
+  {
+   "id": "STONE_MATERIAL",
+   "kind": "TYPICAL",
+   "topic": "stone",
+   "rule": "Stone at least 25 mm; granite water absorption under 0.8%; seal 5-6 faces; flamed finish adds 3 mm to the thickness.",
+   "ar": "الحجر لا يقل عن 25 مم؛ امتصاص الجرانيت أقل من 0.8%؛ عزل 5-6 أوجه؛ التشطيب المحروق (فليمد) يضيف 3 مم للسماكة.",
+   "sources": [
+    {
+     "video": "V-CWCOURSE",
+     "episodes": [
+      10,
+      11,
+      12
+     ]
+    }
+   ],
+   "keywords": [
+    "thickness",
+    "absorption",
+    "flamed",
+    "granite",
+    "سماكة",
+    "امتصاص",
+    "فليمد",
+    "جرانيت"
+   ],
+   "value": {
+    "stone_min_mm": 25,
+    "granite_absorption_max_pct": 0.8,
+    "flamed_extra_mm": 3,
+    "sealed_faces_min": 5
+   }
+  },
+  {
+   "id": "SHORT_SLOT_ANCHOR",
+   "kind": "TYPICAL",
+   "topic": "stone_edge",
+   "rule": "Short-slot anchors: slot at least 100 long, 15 deep, 6-7 wide; stainless anchor >= 3 mm, aluminium >= 4 mm; slot edge distance >= 3t and 85-180 mm.",
+   "ar": "مرابط المجرى القصير: طول المجرى 100 مم على الأقل، عمق 15، عرض 6-7؛ المرساة ستانلس 3 مم أو ألمنيوم 4 مم على الأقل؛ بعد المجرى عن الطرف ≥ 3 أضعاف السماكة وبين 85-180 مم.",
+   "sources": [
+    {
+     "video": "V-CWCOURSE",
+     "episodes": [
+      10,
+      11,
+      12
+     ]
+    }
+   ],
+   "keywords": [
+    "short slot",
+    "slot",
+    "kerf",
+    "مجرى قصير",
+    "مجرى",
+    "حز"
+   ],
+   "value": {
+    "slot_length_min_mm": 100,
+    "slot_depth_min_mm": 15,
+    "slot_width_min_mm": 6,
+    "slot_width_max_mm": 7,
+    "anchor_ss_min_mm": 3,
+    "anchor_al_min_mm": 4,
+    "edge_min_mm": 85,
+    "edge_max_mm": 180,
+    "edge_min_ratio_t": 3
+   }
+  },
+  {
+   "id": "INDEPENDENT_PANEL_ANCHORS",
+   "kind": "PRINCIPLE",
+   "topic": "stone_edge",
+   "rule": "Trapezoid and butterfly anchors are being banned (they glue panels into one piece); prefer SE-type anchors that keep each panel independent.",
+   "ar": "مرابط شبه المنحرف والفراشة في طريقها للمنع (تجعل الألواح قطعة واحدة)؛ الأفضل مرابط SE التي تُبقي كل لوح مستقلاً.",
+   "sources": [
+    {
+     "video": "V-CWCOURSE",
+     "episodes": [
+      10,
+      11,
+      12
+     ]
+    }
+   ],
+   "keywords": [
+    "butterfly",
+    "trapezoid",
+    "SE anchor",
+    "فراشة",
+    "شبه منحرف",
+    "مستقل"
+   ]
+  },
+  {
+   "id": "BACK_ANCHOR",
+   "kind": "TYPICAL",
+   "topic": "stone_edge",
+   "rule": "Undercut (back-bolt) anchors: hole depth >= t/2 (M6 >= 13, M8 >= 15), at least 8 mm stone behind the hole, edge distance >= 5t and <= 200, spacing <= 800. Typical open-joint system.",
+   "ar": "البراغي الخلفية (أندركت): عمق الثقب ≥ نصف السماكة (M6 ≥ 13، M8 ≥ 15)، يبقى 8 مم حجر خلف الثقب على الأقل، البعد عن الطرف ≥ 5 أضعاف السماكة و ≤ 200، المسافة بينها ≤ 800. نظام الفواصل المفتوحة.",
+   "sources": [
+    {
+     "video": "V-CWCOURSE",
+     "episodes": [
+      10,
+      11,
+      12
+     ]
+    }
+   ],
+   "keywords": [
+    "back bolt",
+    "undercut",
+    "back anchor",
+    "برغي خلفي",
+    "أندركت"
+   ],
+   "value": {
+    "m6_depth_min_mm": 13,
+    "m8_depth_min_mm": 15,
+    "remaining_min_mm": 8,
+    "edge_min_ratio_t": 5,
+    "edge_max_mm": 200,
+    "spacing_max_mm": 800
+   }
+  },
+  {
+   "id": "PIN_LIMITS",
+   "kind": "TYPICAL",
+   "topic": "stone_edge",
+   "rule": "Pins only for low buildings (under 20 m) and panels up to 1 m2.",
+   "ar": "المسامير (البن) فقط للمباني المنخفضة (أقل من 20 م) وللألواح حتى 1 م2.",
+   "sources": [
+    {
+     "video": "V-CWCOURSE",
+     "episodes": [
+      10,
+      11,
+      12
+     ]
+    }
+   ],
+   "keywords": [
+    "pin",
+    "dowel",
+    "height",
+    "مسمار",
+    "بن",
+    "ارتفاع"
+   ],
+   "value": {
+    "max_height_m": 20,
+    "max_panel_m2": 1.0
+   }
+  },
+  {
+   "id": "CORNERS_MECHANICAL",
+   "kind": "PRINCIPLE",
+   "topic": "stone_edge",
+   "rule": "Corner pieces are fixed mechanically (pins/back-bolts), never only glued.",
+   "ar": "قطع الزوايا تثبت ميكانيكياً (مسامير/براغي خلفية) وليس باللصق فقط.",
+   "sources": [
+    {
+     "video": "V-CWCOURSE",
+     "episodes": [
+      10,
+      11,
+      12
+     ]
+    }
+   ],
+   "keywords": [
+    "corner",
+    "glue",
+    "زاوية",
+    "لصق"
+   ]
+  },
+  {
+   "id": "OPEN_JOINT_RAIN_SCREEN",
+   "kind": "PRINCIPLE",
+   "topic": "stone",
+   "rule": "Open joints need a rear rain screen (2 mm aluminium sheet; galvanised sheet corrodes).",
+   "ar": "الفواصل المفتوحة تحتاج حاجز مطر خلفي (صاج ألمنيوم 2 مم؛ الصاج المجلفن يصدأ).",
+   "sources": [
+    {
+     "video": "V-CWCOURSE",
+     "episodes": [
+      10,
+      11,
+      12
+     ]
+    }
+   ],
+   "keywords": [
+    "open joint",
+    "rain screen",
+    "فاصل مفتوح",
+    "حاجز مطر"
+   ],
+   "value": {
+    "rain_screen_al_mm": 2
+   }
+  },
+  {
+   "id": "BOLT_SET_AND_ISOLATION",
+   "kind": "PRINCIPLE",
+   "topic": "fixing",
+   "rule": "Every bolt set: nut, spring washer, flat washers both sides. Isolation pads between steel and aluminium (bimetallic corrosion). Lateral restraint on one side per panel is enough.",
+   "ar": "كل طقم براغي: صامولة، وردة زنبركية، وردة مسطحة من الجهتين. عازل بين الحديد والألمنيوم (تآكل المعدنين). التقييد الجانبي من جهة واحدة لكل لوح يكفي.",
+   "sources": [
+    {
+     "video": "V-CWCOURSE",
+     "episodes": [
+      10,
+      11,
+      12
+     ]
+    }
+   ],
+   "keywords": [
+    "bolt",
+    "washer",
+    "isolation",
+    "برغي",
+    "وردة",
+    "عازل"
+   ]
+  },
+  {
+   "id": "THREE_WAY_ADJUSTMENT",
+   "kind": "TYPICAL",
+   "topic": "fixing",
+   "rule": "Adjustment in three directions by slotted holes: up/down at the anchor (e.g. +/-5 mm with 7 mm engagement), in/out at the bracket (e.g. +/-25 mm), left/right along the rail. Continuous angles need slotted holes for expansion.",
+   "ar": "ضبط بثلاثة اتجاهات بالفتحات المشقوقة: أعلى/أسفل عند المرساة (±5 مم مع تداخل 7 مم)، داخل/خارج عند الكانة (±25 مم)، يمين/يسار على المجرى. الزوايا المستمرة تحتاج فتحات للتمدد.",
+   "sources": [
+    {
+     "video": "V-CWCOURSE",
+     "episodes": [
+      10,
+      11,
+      12
+     ]
+    }
+   ],
+   "keywords": [
+    "adjust",
+    "slotted",
+    "tolerance",
+    "ضبط",
+    "مشقوق",
+    "تفاوت"
+   ],
+   "value": {
+    "up_down_mm": 5,
+    "engagement_mm": 7,
+    "in_out_mm": 25
+   }
+  },
+  {
+   "id": "BRACKETS_AND_ANCHORS",
+   "kind": "TYPICAL",
+   "topic": "fixing",
+   "rule": "Brackets: aluminium >= 8 mm, steel >= 6 mm, at least 2 x M10. Post-installed anchors: mechanical expansion preferred (chemical lose strength with heat); at least 2 per point, >= M10, site pull-out test, design load <= 50% of ultimate. Embed plate >= 8 mm.",
+   "ar": "الكانات: ألمنيوم ≥ 8 مم، حديد ≥ 6 مم، 2 × M10 على الأقل. الأنكورات: الميكانيكية أفضل (الكيميائية تضعف بالحرارة)؛ 2 لكل نقطة ≥ M10، اختبار سحب بالموقع، الحمل التصميمي ≤ 50% من الحمل الأقصى. الصفيحة المزروعة ≥ 8 مم.",
+   "sources": [
+    {
+     "video": "V-CWCOURSE",
+     "episodes": [
+      10,
+      11,
+      12
+     ]
+    }
+   ],
+   "keywords": [
+    "bracket",
+    "anchor",
+    "chemical",
+    "pull-out",
+    "كانة",
+    "أنكور",
+    "كيميائي",
+    "اختبار سحب"
+   ],
+   "value": {
+    "al_bracket_min_mm": 8,
+    "steel_bracket_min_mm": 6,
+    "bolts_min": 2,
+    "bolt_min_m": 10,
+    "anchors_min": 2,
+    "design_to_ultimate_max": 0.5,
+    "embed_plate_min_mm": 8
+   }
+  },
+  {
+   "id": "MULLION_SPLICE_AND_GALVANISING",
+   "kind": "TYPICAL",
+   "topic": "frame",
+   "rule": "Mullion splices: 15 mm gap with a spigot (>= 250 mm glass, >= 400 mm steel-frame stone systems). Steel parts are cut and drilled before hot-dip galvanising, not on site.",
+   "ar": "وصلات القوائم: فاصل 15 مم مع قطعة داخلية (≥ 250 مم زجاج، ≥ 400 مم لأنظمة الحجر بالهيكل الحديدي). القطع والثقب قبل الجلفنة على الساخن وليس في الموقع.",
+   "sources": [
+    {
+     "video": "V-CWCOURSE",
+     "episodes": [
+      10,
+      11,
+      12
+     ]
+    }
+   ],
+   "keywords": [
+    "splice",
+    "mullion",
+    "galvanising",
+    "وصلة",
+    "قائم",
+    "جلفنة"
+   ],
+   "value": {
+    "splice_gap_mm": 15,
+    "spigot_stone_min_mm": 400
+   }
+  },
+  {
+   "id": "PANEL_GRID",
+   "kind": "TYPICAL",
+   "topic": "panel_grid",
+   "rule": "Grid from +/-0.00 and the axes, arrayed by the module (panel height + joint). Proportion about 2:3 reads well (e.g. 600 x 900); widths above about 800 mm raise stone cost sharply. One grid block per elevation; curved faces projected from the plan.",
+   "ar": "الشبكة من منسوب ±0.00 والمحاور بتكرار الموديول (ارتفاع اللوح + الفاصل). نسبة 2:3 تقريباً مريحة (600×900)؛ العرض فوق 800 مم يرفع تكلفة الحجر كثيراً. بلوك شبكة لكل واجهة؛ الواجهات المنحنية تُسقط من المسقط.",
+   "sources": [
+    {
+     "video": "V-CWCOURSE",
+     "episodes": [
+      10,
+      11,
+      12
+     ]
+    }
+   ],
+   "keywords": [
+    "grid",
+    "module",
+    "proportion",
+    "شبكة",
+    "موديول",
+    "تقسيم"
+   ],
+   "value": {
+    "width_cost_mm": 800,
+    "ratio": 1.5
+   }
+  },
+  {
+   "id": "SYSTEM_JUNCTION_JOINT",
+   "kind": "TYPICAL",
+   "topic": "panel_grid",
+   "rule": "Joints between different systems (stone to glass, stone to metal): a sealant joint (about 10 mm) arranged so either panel can be replaced without removing the other.",
+   "ar": "الفاصل بين نظامين (حجر/زجاج، حجر/معدن): فاصل سيليكون حوالي 10 مم يسمح بتغيير أي لوح دون فك الآخر.",
+   "sources": [
+    {
+     "video": "V-CWCOURSE",
+     "episodes": [
+      10,
+      11,
+      12
+     ]
+    }
+   ],
+   "keywords": [
+    "junction",
+    "sealant",
+    "glass",
+    "التقاء",
+    "سيليكون",
+    "زجاج"
+   ],
+   "value": {
+    "joint_mm": 10
+   }
+  },
+  {
+   "id": "STONE_DESIGN_WEIGHT",
+   "kind": "TYPICAL",
+   "topic": "calculation",
+   "rule": "Stone self-weight for design: density about 2.8 t/m3, so 25 mm stone is about 70 kg/m2.",
+   "ar": "وزن الحجر للتصميم: كثافة حوالي 2.8 طن/م3، أي حجر 25 مم ≈ 70 كغ/م2.",
+   "sources": [
+    {
+     "video": "V-CWCOURSE",
+     "episodes": [
+      16
+     ]
+    }
+   ],
+   "keywords": [
+    "weight",
+    "density",
+    "وزن",
+    "كثافة"
+   ],
+   "value": {
+    "density_t_m3": 2.8
+   }
+  },
+  {
+   "id": "WIND_ZONES",
+   "kind": "TYPICAL",
+   "topic": "calculation",
+   "rule": "Wind shape factors used there: wall 1.0, corner zone 1.4, canopy/soffit 2.0; corner zone width = smaller of 2H/5 and B/5. Wind load not below 1.0 kPa. Separate calculations for wall and corner zones, and by height bands if tall.",
+   "ar": "معاملات الشكل للرياح هناك: جدار 1.0، منطقة الزاوية 1.4، مظلة/سقف سفلي 2.0؛ عرض منطقة الزاوية = الأصغر من 2H/5 و B/5. حمل الرياح لا يقل عن 1.0 kPa. حسابات منفصلة للجدار والزاوية وحسب الارتفاع.",
+   "sources": [
+    {
+     "video": "V-CWCOURSE",
+     "episodes": [
+      16
+     ]
+    }
+   ],
+   "keywords": [
+    "wind",
+    "corner zone",
+    "pressure",
+    "رياح",
+    "منطقة الزاوية",
+    "ضغط"
+   ],
+   "value": {
+    "shape_wall": 1.0,
+    "shape_corner": 1.4,
+    "shape_soffit": 2.0,
+    "min_kpa": 1.0
+   }
+  },
+  {
+   "id": "CALC_PER_MAKEUP",
+   "kind": "PRINCIPLE",
+   "topic": "calculation",
+   "rule": "Every material and every panel make-up gets its own calculation (stone, frame, brackets, anchors).",
+   "ar": "كل مادة وكل تركيبة لوح لها حساب مستقل (حجر، هيكل، كانات، أنكورات).",
+   "sources": [
+    {
+     "video": "V-CWCOURSE",
+     "episodes": [
+      16
+     ]
+    }
+   ],
+   "keywords": [
+    "calculation",
+    "حساب"
+   ]
+  },
+  {
+   "id": "SITE_SURVEY_DRAWING",
+   "kind": "STEP",
+   "topic": "survey",
+   "rule": "Before ordering: for each different structural section draw the slab edge/beam/parapet with every dimension the site must measure marked '?', referenced to the axes; measure densely at corners, parapets, canopies and where the facade is close to the structure.",
+   "ar": "قبل الطلب: لكل قطاع إنشائي مختلف ارسم حافة البلاطة/الكمرة/الدروة مع كل بعد مطلوب قياسه مُعلَّم '?' مرجعه المحاور؛ قياس كثيف عند الزوايا والدروات والمظلات وحيث الواجهة قريبة من الهيكل.",
+   "sources": [
+    {
+     "video": "V-CWCOURSE",
+     "episodes": [
+      19,
+      21
+     ]
+    }
+   ],
+   "keywords": [
+    "survey",
+    "site measure",
+    "مسح",
+    "رفع مساحي",
+    "قياس"
+   ]
+  },
+  {
+   "id": "PARAPET_ANCHOR",
+   "kind": "TYPICAL",
+   "topic": "survey",
+   "rule": "Parapet thickness decides the anchor: about 200 mm or more takes expansion anchors; 100-150 mm needs through-bolts.",
+   "ar": "سماكة الدروة تحدد الأنكور: 200 مم فأكثر أنكور تمدد؛ 100-150 مم براغي نافذة.",
+   "sources": [
+    {
+     "video": "V-CWCOURSE",
+     "episodes": [
+      19,
+      21
+     ]
+    }
+   ],
+   "keywords": [
+    "parapet",
+    "through bolt",
+    "دروة",
+    "برغي نافذ"
+   ],
+   "value": {
+    "expansion_min_mm": 200,
+    "through_min_mm": 100,
+    "through_max_mm": 150
+   }
+  },
+  {
+   "id": "EMBED_AND_FRAME_MARKS",
+   "kind": "PRINCIPLE",
+   "topic": "numbering",
+   "rule": "Embed drawing with positions from the axes and type counts. Frame layout: every mullion and transom marked; same mark only when length and machining are identical. Install: adjacent mullion tops within 3 mm; place, tack-weld, check, then weld fully.",
+   "ar": "مخطط القطع المزروعة بمواقعها من المحاور وأعداد كل نوع. مخطط الهيكل: كل قائم وعرضي برقم؛ نفس الرقم فقط عند تطابق الطول والتشغيل. التركيب: رؤوس القوائم المتجاورة ضمن 3 مم؛ تثبيت، لحام نقطي، فحص، ثم لحام كامل.",
+   "sources": [
+    {
+     "video": "V-CWCOURSE",
+     "episodes": [
+      19,
+      21
+     ]
+    }
+   ],
+   "keywords": [
+    "embed",
+    "mark",
+    "frame layout",
+    "مزروعة",
+    "ترقيم",
+    "هيكل"
+   ],
+   "value": {
+    "mullion_top_tol_mm": 3
+   }
+  },
+  {
+   "id": "STONE_NUMBERING_RULE",
+   "kind": "PRINCIPLE",
+   "topic": "numbering",
+   "rule": "Stone numbering drawing per material: every panel with a different size, edge working or fixing gets its own number. This drawing feeds ordering.",
+   "ar": "مخطط ترقيم الحجر لكل مادة: كل لوح يختلف في المقاس أو تشغيل الحواف أو التثبيت له رقم مستقل. هذا المخطط أساس الطلب.",
+   "sources": [
+    {
+     "video": "V-CWCOURSE",
+     "episodes": [
+      19,
+      21
+     ]
+    }
+   ],
+   "keywords": [
+    "numbering",
+    "mark",
+    "ترقيم",
+    "رقم"
+   ]
+  },
+  {
+   "id": "ORDERING_DOCUMENTS",
+   "kind": "STEP",
+   "topic": "ordering",
+   "rule": "Bulk requisition first for long-lead items (aluminium about 3 weeks), then detail lists per release, then a consumption sheet optimising stock lengths and listing consumables; mark each line requisitioned / to buy. Order nothing until the site survey is back.",
+   "ar": "طلب مجمع أولاً للمواد طويلة التوريد (الألمنيوم حوالي 3 أسابيع)، ثم قوائم تفصيلية لكل دفعة، ثم كشف استهلاك يحسن أطوال المخزون ويذكر المستهلكات؛ كل سطر: مطلوب/للشراء. لا طلب قبل عودة المسح الميداني.",
+   "sources": [
+    {
+     "video": "V-CWCOURSE",
+     "episodes": [
+      22
+     ]
+    }
+   ],
+   "keywords": [
+    "order",
+    "requisition",
+    "طلب",
+    "توريد",
+    "مشتريات"
+   ]
+  },
+  {
+   "id": "CUT_ALLOWANCE_AND_CHANGES",
+   "kind": "PRINCIPLE",
+   "topic": "ordering",
+   "rule": "Fabrication drawings give cut angles; cut 45-degree parts with an allowance (e.g. L + 22) so a mistake can be re-cut. A part can be shortened or re-drilled; aluminium, glass and stone can never be lengthened.",
+   "ar": "مخططات التصنيع تذكر زوايا القص؛ القطع بزاوية 45 بسماح (مثل الطول + 22) لإعادة القص عند الخطأ. يمكن تقصير القطعة أو إعادة ثقبها؛ لا يمكن إطالة الألمنيوم أو الزجاج أو الحجر.",
+   "sources": [
+    {
+     "video": "V-CWCOURSE",
+     "episodes": [
+      22
+     ]
+    }
+   ],
+   "keywords": [
+    "cut",
+    "allowance",
+    "change",
+    "قص",
+    "سماح",
+    "تعديل"
+   ],
+   "value": {
+    "mitre_allowance_mm": 22
+   }
+  },
+  {
+   "id": "PACKAGE_REVIEW",
+   "kind": "CHECK",
+   "topic": "review",
+   "rule": "Before issue: consistent title block/scale/styles; material legend on elevations; nodes show assembly, gaps and fastener specs; node set complete (typical H/V, openings, junctions, corners, closures, fire stop, lightning, movement joints, structure connection, embeds, profiles); design notes (design life facade 25 years, anchors 50); calculation covers every make-up.",
+   "ar": "قبل الإصدار: لوحة ومقياس وأنماط موحدة؛ مفتاح مواد على الواجهات؛ العقد تبين التجميع والفواصل ومواصفات البراغي؛ مجموعة العقد كاملة (أفقي/رأسي، فتحات، التقاءات، زوايا، إغلاقات، عازل حريق، صواعق، فواصل حركة، اتصال بالهيكل، مزروعات، مقاطع)؛ ملاحظات التصميم (عمر الواجهة 25 سنة، الأنكورات 50)؛ الحساب يغطي كل تركيبة.",
+   "sources": [
+    {
+     "video": "V-CWCOURSE",
+     "episodes": [
+      18
+     ]
+    }
+   ],
+   "keywords": [
+    "review",
+    "checklist",
+    "issue",
+    "مراجعة",
+    "قائمة",
+    "إصدار"
+   ],
+   "value": {
+    "facade_life_years": 25,
+    "anchor_life_years": 50
+   }
+  }
+ ],
+ "installation_sequence": [
+  {
+   "id": "CLOSE_GAPS_AND_PLASTER",
+   "lesson": "WATERPROOF_BEFORE_ANCHORS"
+  },
+  {
+   "id": "WATERPROOFING",
+   "lesson": "WATERPROOF_BEFORE_ANCHORS"
+  },
+  {
+   "id": "INSULATION_IF_SPECIFIED",
+   "lesson": "ROCKWOOL_ONLY_IF_SPECIFIED",
+   "optional": true
+  },
+  {
+   "id": "ANCHORS_AND_FRAME",
+   "lesson": "WATERPROOF_BEFORE_ANCHORS"
+  },
+  {
+   "id": "MOCK_UP_APPROVED",
+   "lesson": "MOCKUP_FIRST"
+  },
+  {
+   "id": "STARTER_SUPPORT",
+   "lesson": "BOTTOM_COURSE_FIRST"
+  },
+  {
+   "id": "FIRST_COURSE_WITH_MORTAR_BACKING",
+   "lesson": "FIRST_COURSE_MORTAR_BACKED"
+  },
+  {
+   "id": "COURSES_UPWARD",
+   "lesson": "BOTTOM_COURSE_FIRST"
+  },
+  {
+   "id": "JOINT_SEALING",
+   "lesson": "INSPECTION"
+  },
+  {
+   "id": "INSPECTION",
+   "lesson": "INSPECTION"
+  }
+ ]
+}

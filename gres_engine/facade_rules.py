@@ -175,45 +175,50 @@ def review(raw, detail_package):
                 inspection=[dict(id=r.id, text=r.text, source=r.source, at=r.at) for r in RULES if r.kind == 'INSPECTION'])
 
 
-def annotate_general_notes(doc, facade_review):
-    """GN-01: numbered general notes, inspection checklist, project warnings and the sources."""
+def annotate_general_notes(doc, facade_review, package=None):
+    """GN-01: numbered general notes, inspection checklist, project warnings and the sources.
+    package: the detail package, for the title block (sheet_info)."""
     if 'GR-GENERAL-NOTE' not in doc.layers:
         doc.layers.add('GR-GENERAL-NOTE', color=7)
     lay = doc.layouts.new('GN-01')
     lay.page_setup(size=(420, 297), margins=(10, 10, 10, 10))
+    from project_details import _a3_title_block
+    _a3_title_block(lay, package or {}, 'GENERAL NOTES AND SITE INSPECTION', '-')
     at = {'layer': 'GR-GENERAL-NOTE'}
+    floor = 34 if (package or {}).get('sheet_info', {}).get('style') == 'DQ' else 0   # DQ: title strip along the bottom
     keys = sorted({n['source'] for n in facade_review['notes'] + facade_review['inspection']} |
                   {w['source'] for w in facade_review['warnings']}, key=list(SOURCES).index)
     ref = {k: f'[{i}]' for i, k in enumerate(keys, 1)}
     lay.add_text('GENERAL NOTES', height=5, dxfattribs={**at, 'insert': (0, 268)})
-    lay.add_text('FROM REFERENCE SITE PRACTICE - PROJECT SPECIFICATION AND ENGINEER GOVERN', height=2.2,
+    lay.add_text('FROM REFERENCE SITE PRACTICE - PROJECT SPECIFICATION AND ENGINEER GOVERN', height=2.5,
                  dxfattribs={'insert': (0, 262), 'layer': 'GR-SECTION-RFI'})
 
     def column(x, y, title, items, width=190):
-        lay.add_text(title, height=3.2, dxfattribs={**at, 'insert': (x, y)})
+        lay.add_text(title, height=3.5, dxfattribs={**at, 'insert': (x, y)})
         y -= 7
         for n, item in enumerate(items, 1):
             text = f"{n}. {item['text'].upper()} {ref[item['source']]}"
             lines = max(1, math.ceil(len(text) * 2.2 * 0.9 / width))
-            lay.add_mtext(text, dxfattribs={**at, 'insert': (x, y), 'char_height': 2.2, 'width': width})
+            lay.add_mtext(text, dxfattribs={**at, 'insert': (x, y), 'char_height': 1.8, 'width': width})
             y -= lines * 3.6 + 2
         return y
 
     column(0, 252, 'GENERAL NOTES', facade_review['notes'])
     y = column(205, 252, 'SITE INSPECTION CHECKLIST', facade_review['inspection'], width=195)
     warns = facade_review['warnings']
-    shown = warns[:10]
-    lay.add_text(f'PROJECT REVIEW WARNINGS ({len(warns)})', height=3.2, dxfattribs={**at, 'insert': (205, y - 4)})
+    room = int((y - 15 - (floor + 12 + 4.2 * len(keys))) // 4.5)   # warning lines that fit above the sources
+    shown = warns[:max(0, min(10, room - 1 if len(warns) > room else room))]
+    lay.add_text(f'PROJECT REVIEW WARNINGS ({len(warns)})', height=3.5, dxfattribs={**at, 'insert': (205, y - 4)})
     y -= 11
     for w in shown:
         line = f"{w['code']}{' - ' + w['wall_id'] if w['wall_id'] else ''}{' - ' + w['detail'] if w['detail'] else ''} {ref[w['source']]}"
-        lay.add_mtext(line, dxfattribs={'insert': (205, y), 'char_height': 2.0, 'width': 195, 'layer': 'GR-SECTION-RFI'})
+        lay.add_mtext(line, dxfattribs={'insert': (205, y), 'char_height': 1.8, 'width': 195, 'layer': 'GR-SECTION-RFI'})
         y -= 4.5
     if len(warns) > len(shown):
-        lay.add_text(f'... {len(warns) - len(shown)} more in facade_review.warnings', height=2,
+        lay.add_text(f'... {len(warns) - len(shown)} more in facade_review.warnings', height=1.8,
                      dxfattribs={'insert': (205, y), 'layer': 'GR-SECTION-RFI'})
-    lay.add_text('SOURCES', height=3.2, dxfattribs={**at, 'insert': (0, 8 + 4.2 * len(keys))})
+    lay.add_text('SOURCES', height=3.5, dxfattribs={**at, 'insert': (0, floor + 8 + 4.2 * len(keys))})
     for n, k in enumerate(keys):
         title, url = SOURCES[k]
-        lay.add_text(f'{ref[k]} {title} - {url}', height=2,
-                     dxfattribs={**at, 'insert': (0, 4 + 4.2 * (len(keys) - 1 - n))})
+        lay.add_text(f'{ref[k]} {title} - {url}', height=1.8,
+                     dxfattribs={**at, 'insert': (0, floor + 4 + 4.2 * (len(keys) - 1 - n))})
