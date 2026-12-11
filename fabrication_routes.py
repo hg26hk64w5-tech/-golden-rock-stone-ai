@@ -15,6 +15,7 @@ from cladding import PlanRequest, plan
 from cnc_dxf import parts_zip
 from fixing_holes import HolePattern, hole_layout, holes_csv, holes_sheet_svg
 from install_labels import LabelOptions, SequenceRule, install_sequence, labels_pdf, sequence_elevation_svg
+from revision_diff import diff_csv, diff_svg, revision_diff
 from stone_set import stones_from_plan
 
 router = APIRouter(prefix='/api/fabrication', tags=['fabrication'])
@@ -96,3 +97,46 @@ def stone_labels_pdf(body: LabelsRequest):
         raise HTTPException(status_code=422, detail=str(e))
     return Response(data, media_type='application/pdf',
                     headers={'Content-Disposition': 'attachment; filename=golden-rock-stone-labels-PRELIMINARY.pdf'})
+
+
+class RevisionRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid', allow_inf_nan=False)
+    before: PlanRequest
+    after: PlanRequest
+    # Holes are compared only when both versions give a hole pattern.
+    holes_before: Optional[HolePattern] = None
+    holes_after: Optional[HolePattern] = None
+
+
+def _version(p: PlanRequest, holes: Optional[HolePattern]):
+    stones = stones_from_plan(p, plan(p))
+    return hole_layout(stones, holes, p)['stones'] if holes is not None else stones
+
+
+def _diff(body: RevisionRequest):
+    both = body.holes_before is not None and body.holes_after is not None
+    notes = []
+    if (body.holes_before is None) != (body.holes_after is None):
+        notes.append('Holes not compared: give a hole pattern for both versions.')
+    return revision_diff(_version(body.before, body.holes_before if both else None),
+                         _version(body.after, body.holes_after if both else None),
+                         before_inputs=[('plan', body.before), ('holes', body.holes_before)],
+                         after_inputs=[('plan', body.after), ('holes', body.holes_after)],
+                         compare_holes=both, notes=notes)
+
+
+@router.post('/revision-diff')
+def revision_diff_json(body: RevisionRequest):
+    """Stones added, removed, resized, moved, re-drilled or re-labelled between two plan versions."""
+    return _diff(body)
+
+
+@router.post('/revision-diff.csv')
+def revision_diff_csv(body: RevisionRequest):
+    return Response(diff_csv(_diff(body)), media_type='text/csv; charset=utf-8',
+                    headers={'Content-Disposition': 'attachment; filename=golden-rock-revision-diff-PRELIMINARY.csv'})
+
+
+@router.post('/revision-diff.svg')
+def revision_diff_svg(body: RevisionRequest):
+    return Response(diff_svg(_diff(body)), media_type='image/svg+xml')
