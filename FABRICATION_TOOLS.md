@@ -57,3 +57,16 @@ that detailing firms such as BluEnt deliver. Own implementation; QR text is plai
   guessing or transliteration). Use a Latin wall name for printing.
 - Checked: page count and size, printed text (pdftotext), QR text; the sample labels were read
   back with a QR decoder (OpenCV, outside the repo). Not printed on a real label printer.
+
+## 4. Revision comparison (`revision_diff.py`)
+Like the parametric update in AGACAD and HiCAD (panels follow a changed building), but as a
+check: compare two versions and show which stones changed, before anything is re-cut.
+- `POST /api/fabrication/revision-diff` JSON, `.csv` changed stones only, `.svg` new elevation
+  coloured by change. Body `{"before", "after", "holes_before"?, "holes_after"?}`.
+- Matching: same position and size = same stone; else same lower-left = resized; else same
+  panel id = moved; the rest are removed / added. Changes per pair: size, thickness, position,
+  material, holes, mark, panel_id.
+- Factory actions: `cut_new` (added, or size / thickness / material changed), `cancel`
+  (removed), `redrill` (holes only), `move_only`, `relabel` (mark, id or place changed).
+- Holes are compared only when both versions give a hole pattern; otherwise a note says so.
+- `input_changes` lists every plan / hole input that differs (e.g. `plan.height_mm`).
