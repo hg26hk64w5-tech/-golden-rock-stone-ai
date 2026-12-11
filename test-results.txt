@@ -1,5 +1,7 @@
-.............................................................
-----------------------------------------------------------------------
-Ran 61 tests in 3.434s
+Test run on 2026-12-09 (Python 3.11 and 3.13 locally; CI runs 3.11 and 3.12):
 
-OK
+python -m unittest discover                    Ran 167 tests  OK
+(cd gres_engine && python -m unittest discover)  Ran 83 tests   OK
+
+Total 250 tests, zero skipped. This file is a snapshot. The current counts are in each
+GitHub Actions run's summary ("GRES and Stone AI tests" workflow).

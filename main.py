@@ -7,6 +7,7 @@ from cladding import PlanRequest, plan, SYSTEMS, WORKFLOW, FABRICATION_FIELDS
 
 from gres_routes import router as gres_router
 import auth
+import pwa
 
 app = FastAPI(title="Golden Rock Stone AI", version="1.7.0")
 
@@ -16,6 +17,7 @@ app.middleware('http')(auth.auth_middleware)
 app.include_router(auth.router)
 auth.bootstrap_admin(auth.get_store())
 app.include_router(gres_router)
+app.include_router(pwa.router)
 
 # In-memory cache of each user's most recent live analysis, so a later GET (e.g. a page
 # refresh, or the client simply re-reading the register) sees what that user just uploaded
@@ -244,21 +246,24 @@ def javascript():
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "service": "Golden Rock Stone AI"}
+    # Railway sets RAILWAY_GIT_COMMIT_SHA; the post-deploy smoke check (.github/workflows/smoke.yml)
+    # uses it to know the new deployment is the one answering.
+    return {"status": "ok", "service": "Golden Rock Stone AI",
+            "commit": os.environ.get("RAILWAY_GIT_COMMIT_SHA") or None}
 
 @app.get("/picks", response_class=HTMLResponse)
 def picks_page(http: Request):
     """Geometry picked in AutoCAD + the system template form that turns it into a GRES submission."""
     import gres_picks
     user = http.state.user
-    return gres_picks.picks_page(user, gres_picks.get_store().draft(user["id"]))
+    return pwa.add_head(gres_picks.picks_page(user, gres_picks.get_store().draft(user["id"])))
 
 
 @app.get("/", response_class=HTMLResponse)
 def home(http: Request):
     with open(os.path.join(os.path.dirname(__file__), "index.html"), "r", encoding="utf-8") as f:
         page = f.read()
-    return page.replace('<header>', '<header>' + auth.user_bar(http.state.user), 1)
+    return pwa.add_head(page).replace('<header>', '<header>' + auth.user_bar(http.state.user), 1)
 
 @app.post("/analyze")
 async def analyze(file: UploadFile = File(...)):
