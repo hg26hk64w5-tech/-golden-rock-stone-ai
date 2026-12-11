@@ -5,11 +5,14 @@ All outputs are PRELIMINARY - NOT FOR FABRICATION; missing inputs come back as R
 """
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import APIRouter
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict
 
 from cladding import PlanRequest, plan
+from cnc_dxf import parts_zip
 from fixing_holes import HolePattern, hole_layout, holes_csv, holes_sheet_svg
 from stone_set import stones_from_plan
 
@@ -41,3 +44,16 @@ def fixing_holes_csv(body: HolesRequest):
 @router.post('/fixing-holes.svg')
 def fixing_holes_svg(body: HolesRequest):
     return Response(holes_sheet_svg(_layout(body)), media_type='image/svg+xml')
+
+
+class CncRequest(HolesRequest):
+    # No default: 'back' = stone face down on the CNC bed (x mirrored), 'front' = face up.
+    view: Literal['back', 'front']
+
+
+@router.post('/cnc-dxf.zip')
+def cnc_dxf_zip(body: CncRequest):
+    """One clean DXF per stone part (outline + holes on fixed GR_CNC_* layers) for CAM import."""
+    data = parts_zip(_layout(body), view=body.view)
+    return Response(data, media_type='application/zip',
+                    headers={'Content-Disposition': 'attachment; filename=golden-rock-cnc-parts-PRELIMINARY.zip'})
