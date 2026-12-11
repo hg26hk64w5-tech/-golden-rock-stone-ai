@@ -98,6 +98,8 @@ def generate(raw, approval_lookup, output_dir, language='en'):
         annotate(doc, coordination)
         annotate_package(doc, detail_package)
         annotate_numbering(doc, detail_package)
+        from cut_tickets import annotate_cut_tickets
+        annotate_cut_tickets(doc, detail_package)
         doc.saveas(candidate)
         doc=ezdxf.readfile(candidate);audit=doc.audit()
         if audit.errors or audit.fixes:

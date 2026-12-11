@@ -7,8 +7,9 @@ from openpyxl import load_workbook
 
 import testing_support
 from cladding import PlanRequest, plan
-from fabrication_schedule import (BANNER, RFI, SHEETS, assign_marks, schedule_from_gres, schedule_from_plan,
+from fabrication_schedule import (BANNER, PLANNER_EDGE, RFI, SHEETS, assign_marks, schedule_from_gres, schedule_from_plan,
                                   workbook_bytes)
+from cut_tickets import FINISH_RFI, NO_DETAIL  # gres_engine/ (put on sys.path by fabrication_schedule)
 
 # A complete U-channel wall (same as test_cladding.BASE): 3200 x 2100 on a 2500 x 1400 slab.
 BASE = {'system': 'U', 'u_channel_count': 3, 'width_mm': 3200, 'height_mm': 2100, 'dimensions_verified': True,
@@ -40,10 +41,11 @@ class PlanScheduleTests(unittest.TestCase):
         self.wb = workbook(schedule_from_plan(self.request, self.result))
 
     def test_sheets_and_not_for_ordering_banner(self):
-        self.assertEqual(self.wb.sheetnames, list(SHEETS))
-        for name in SHEETS:
-            self.assertEqual(self.wb[name]['A1'].value, BANNER, name)
+        self.assertEqual(self.wb.sheetnames, list(SHEETS) + ['CT ST-01'])
+        for name in self.wb.sheetnames:
+            self.assertIn(BANNER, self.wb[name]['A1'].value, name)
             self.assertIn('NOT FOR ORDERING', self.wb[name]['A1'].value)
+        self.assertIn('NOT FOR CUTTING', self.wb['CT ST-01']['A1'].value)
 
     def test_stones_by_mark_match_cutting_list(self):
         marks = rows(self.wb['Stones by mark'])
@@ -122,7 +124,8 @@ class MarkTests(unittest.TestCase):
 
 def gres_package():
     """Shape of project_details.compile_package output (two panels, one window head detail)."""
-    head = dict(id='D-HEAD1', wall_id='WA', opening_id='AO1', side='HEAD', missing=['termination.sealant'],
+    head = dict(id='D-HEAD1', wall_id='WA', opening_id='AO1', side='HEAD', opening_kind='WINDOW',
+                missing=['termination.sealant'],
                 status='RFI_REQUIRED', panel_ids=['A-P1'])
     panels = [dict(panel_id='A-P1', wall_id='WA', material='TRAV', width_mm=1050, height_mm=600, thickness_mm=25,
                    quantity=1, area_m2=0.63, detail_ids=['D-HEAD1'], edge_work=['HEAD'], mark='ST-02'),
@@ -147,6 +150,30 @@ class GresScheduleTests(unittest.TestCase):
         self.assertIn(('D-HEAD1', 'termination.sealant'), [(r[0], r[1]) for r in rfis])
         self.assertEqual(table(wb['Summary'])['Revision'], 'R1')
 
+    def test_cut_ticket_puts_the_head_on_the_bottom_edge(self):
+        wb = workbook(schedule_from_gres(gres_package(), project='Villa', revision='R1'))
+        ws = wb['CT ST-02']
+        info = table(ws)
+        self.assertEqual((info['Surface finish'], info['Width mm'], info['Height mm'], info['Quantity']),
+                         (FINISH_RFI, 1050, 600, 1))
+        edges = [r for r in rows(ws) if r[0] == '1 / x1'][0]
+        top, bottom, left, right = edges[1:5]
+        self.assertEqual(bottom, 'WINDOW HEAD (RFI)')
+        self.assertEqual((top, left, right), (NO_DETAIL, NO_DETAIL, NO_DETAIL))
+        self.assertIn('Surface finish is not in the input.', [r[1] for r in rows(ws)])
+
+
+class PlanTicketTests(unittest.TestCase):
+    def test_planner_tickets_never_invent_edge_work(self):
+        request = PlanRequest(**copy.deepcopy(BASE))
+        schedule = schedule_from_plan(request, plan(request), finish='HONED')
+        (t,) = schedule['tickets']
+        self.assertEqual(t['finish'], 'HONED')
+        self.assertEqual(t['quantity'], len(plan(request)['cutting_list']['items']))
+        self.assertEqual(set(x for w in t['variants'][0]['edges'].values() for x in w), {PLANNER_EDGE})
+        self.assertNotIn('surface_finish', [r['field'] for r in schedule['rfis']])
+        self.assertIn('surface_finish', [r['field'] for r in schedule_from_plan(request, plan(request))['rfis']])
+
 
 class ExportRouteTests(unittest.TestCase):
     def setUp(self):
@@ -162,8 +189,11 @@ class ExportRouteTests(unittest.TestCase):
         self.assertTrue(r.headers['content-type'].startswith('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'))
         self.assertIn('PRELIMINARY', r.headers['content-disposition'])
         wb = load_workbook(io.BytesIO(r.content))
-        self.assertEqual(wb.sheetnames, list(SHEETS))
+        self.assertEqual(wb.sheetnames[:len(SHEETS)], list(SHEETS))
+        self.assertEqual(table(wb['CT ST-01'])['Surface finish'], FINISH_RFI)
         self.assertEqual(client.post('/api/cladding/export-xlsx', json={'plan': BASE, 'extra': 1}).status_code, 422)
+        honed = client.post('/api/cladding/export-xlsx', json={'plan': BASE, 'surface_finish': 'HONED'})
+        self.assertEqual(table(load_workbook(io.BytesIO(honed.content))['CT ST-01'])['Surface finish'], 'HONED')
 
     def test_gres_generation_writes_schedules_next_to_dxf(self):
         reviewer = testing_support.logged_in_client(self.env, 'reviewer')
@@ -184,6 +214,8 @@ class ExportRouteTests(unittest.TestCase):
         package = result['detail_package']
         self.assertEqual(len(rows(wb['Stone list'])), package['panel_count'])
         self.assertEqual([m[0] for m in rows(wb['Stones by mark'])[:-1]], [t['mark'] for t in package['stone_types']])
+        self.assertEqual([n for n in wb.sheetnames if n.startswith('CT ')],
+                         ['CT ' + t['mark'] for t in package['stone_types']])
         self.assertEqual(client.get('/api/gres/shop-drawing/NOPE/R1/xlsx').status_code, 404)
 
 

@@ -1,6 +1,7 @@
 """Fabrication / ordering schedules as one Excel workbook (PRELIMINARY - NOT FOR ORDERING).
 
-Sheets: Summary, Stones by mark, Stone list, Fixings, Slabs to order, RFIs.
+Sheets: Summary, Stones by mark, Stone list, Fixings, Slabs to order, RFIs, then one cut ticket
+sheet per stone mark ("CT ST-01", ...: size, thickness, finish, quantity, work on each edge).
 
 Built only from data the wall planner (cladding.plan) or the GRES engine
 (project_details.compile_package) already produced. Nothing is inferred here: a value the
@@ -11,11 +12,18 @@ Millimetres for sizes, m2 for areas.
 from __future__ import annotations
 
 import io
+import sys
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from cladding import PlanRequest
+
+_ENGINE_DIR = str(Path(__file__).resolve().parent / 'gres_engine')
+if _ENGINE_DIR not in sys.path:
+    sys.path.insert(0, _ENGINE_DIR)
+from cut_tickets import EDGES, FINISH_RFI, tickets as gres_tickets  # noqa: E402
 
 BANNER = 'PRELIMINARY - NOT FOR ORDERING - site survey and approval pending'
 RFI = 'RFI'
@@ -27,6 +35,8 @@ class ScheduleExportRequest(BaseModel):
     """Body of POST /api/cladding/export-xlsx: the same plan request the DXF export takes."""
     model_config = ConfigDict(extra='forbid', allow_inf_nan=False)
     plan: PlanRequest
+    # Surface finish for the cut tickets (e.g. as written in the approved sample); never assumed.
+    surface_finish: Optional[str] = Field(default=None, min_length=1, max_length=80)
 
 
 # --- numbering --------------------------------------------------------------------------------
@@ -59,7 +69,25 @@ def _rfi(rfis: List[dict], field: str, message: str, source: str = 'schedule exp
     rfis.append({'id': f'XLS-{len(rfis) + 1:03d}', 'field': field, 'message': message, 'source': source})
 
 
-def schedule_from_plan(request: PlanRequest, result: Dict[str, Any]) -> Dict[str, Any]:
+PLANNER_EDGE = 'RFI - the planner gives no edge work'
+
+
+def _plan_tickets(marks: List[dict], finish: Optional[str]) -> List[dict]:
+    out = []
+    for t in marks:
+        items = ['Edge work per edge is not produced by the wall planner.']
+        if not finish:
+            items.insert(0, 'Surface finish is not in the input.')
+        out.append(dict(mark=t['mark'], material=t['material'], finish=finish, thickness_mm=t['thickness_mm'],
+                        width_mm=t['width_mm'], height_mm=t['height_mm'], quantity=t['quantity'],
+                        area_m2=t['area_m2'], panel_ids=list(t['panel_ids']),
+                        variants=[dict(edges={e: [PLANNER_EDGE] for e in EDGES}, panel_ids=list(t['panel_ids']),
+                                       quantity=t['quantity'])],
+                        open_items=items, status='DRAFT - NOT FOR CUTTING'))
+    return out
+
+
+def schedule_from_plan(request: PlanRequest, result: Dict[str, Any], finish: Optional[str] = None) -> Dict[str, Any]:
     """Schedule from one wall-planner result (cladding.plan)."""
     rfis: List[dict] = []
     m = request.material
@@ -78,8 +106,11 @@ def schedule_from_plan(request: PlanRequest, result: Dict[str, Any]) -> Dict[str
     slabs = _plan_slabs(result, rfis)
     for r in result['rfis']:
         rfis.append({'id': r['id'], 'field': r['field'], 'message': r['message'], 'source': 'wall planner'})
+    if stones and not finish:
+        _rfi(rfis, 'surface_finish', 'Give the stone surface finish for the cut tickets.')
     return dict(source='Wall planner (cladding plan)', project=request.zone, revision=None,
-                status=result['status'], stones=stones, marks=marks, fixings=fixings, slabs=slabs, rfis=rfis)
+                status=result['status'], stones=stones, marks=marks, fixings=fixings, slabs=slabs, rfis=rfis,
+                tickets=_plan_tickets(marks, finish))
 
 
 def _plan_fixings(request: PlanRequest, result: Dict[str, Any], stone_count: int, rfis: List[dict]) -> List[dict]:
@@ -149,12 +180,14 @@ def schedule_from_gres(package: Dict[str, Any], project: str, revision: str) -> 
                     basis='This GRES package has no fixing layout or quantities yet')]
     _rfi(rfis, 'fixings', 'Fixing layout and quantities are not part of this GRES package yet.')
     _rfi(rfis, 'slab_plan', 'Slab sizes are not in the GRES submission, so no slab order is produced.')
+    if stones:
+        _rfi(rfis, 'surface_finish', 'Surface finish is not in the GRES submission; cut tickets show it as RFI.')
     for d in package['details']:
         for f in d['missing']:
             rfis.append({'id': d['id'], 'field': f, 'message': f"{d['side']} detail on wall {d['wall_id']} "
                          f"({d['opening_id']}): {f} is missing or in conflict.", 'source': 'GRES details'})
     return dict(source='GRES engine', project=project, revision=revision, status='DRAFT_NOT_FOR_ORDERING',
-                stones=stones, marks=marks, fixings=fixings, slabs=None, rfis=rfis)
+                stones=stones, marks=marks, fixings=fixings, slabs=None, rfis=rfis, tickets=gres_tickets(package))
 
 
 # --- workbook ---------------------------------------------------------------------------------
@@ -245,6 +278,34 @@ def workbook_bytes(schedule: Dict[str, Any]) -> bytes:
     for r in schedule['rfis']:
         ws.append([r['id'], r['field'], r['message'], r['source']])
 
+    for t in schedule.get('tickets', []):
+        _ticket_sheet(wb, t)
+
     out = io.BytesIO()
     wb.save(out)
     return out.getvalue()
+
+
+def _ticket_sheet(wb, t: Dict[str, Any]) -> None:
+    from openpyxl.styles import Alignment, Font
+    ws = _sheet(wb, f"CT {t['mark']}", ['Cut ticket', t['mark']], [22, 36, 36, 36, 36, 50])
+    ws['A1'] = 'DRAFT - NOT FOR CUTTING - ' + BANNER
+    for row in [('Material', t['material']), ('Surface finish', t['finish'] or FINISH_RFI),
+                ('Thickness mm', t['thickness_mm']), ('Width mm', t['width_mm']), ('Height mm', t['height_mm']),
+                ('Quantity', t['quantity']), ('Face area m2', round(t['area_m2'], 4)),
+                ('Edge variants', len(t['variants']))]:
+        ws.append(list(row))
+    ws.append([])
+    ws.append(['Variant / qty', 'TOP edge', 'BOTTOM edge', 'LEFT edge', 'RIGHT edge', 'Panels'])
+    for cell in ws[ws.max_row]:
+        cell.font = Font(bold=True)
+    for i, v in enumerate(t['variants'], 1):
+        ws.append([f"{i} / x{v['quantity']}"] + ['\n'.join(v['edges'][e]) for e in EDGES] + [', '.join(v['panel_ids'])])
+        for cell in ws[ws.max_row]:
+            cell.alignment = Alignment(wrap_text=True, vertical='top')
+    ws.append([])
+    ws.append(['Open items'])
+    ws.cell(row=ws.max_row, column=1).font = Font(bold=True)
+    for item in t['open_items'] or ['none']:
+        ws.append([None, item])
+    ws.append([None, 'Edges are as seen on the stone face (elevation view). Sizes are face sizes.'])
