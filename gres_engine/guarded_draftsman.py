@@ -14,6 +14,12 @@ from draftsman_core.policy import validate_wall_authority
 from architectural_massing_v290 import build_architectural_release, export_architectural_dxf
 
 
+def _cut_ticket_sheets(detail_package):
+    """CT-<mark> sheets (cut_tickets), one per mark, numbered last in the register."""
+    from cut_tickets import tickets
+    return [f"CT-{t['mark']}" for t in tickets(detail_package)]
+
+
 def _sheet_numbers(raw,pkg,detail_package,coordination):
     """Group numbering like the company's shop drawings: <group>-<n> in reading order
     (elevations, plan, details, fixing schedule, typical diagrams, schedules, notes, RFI)."""
@@ -30,6 +36,7 @@ def _sheet_numbers(raw,pkg,detail_package,coordination):
         order+=[f'SN-{i:02d}' for i in range(1,max(1,math.ceil(rows/26))+1)]+['QT-01']
         order+=[f"SV-{w['elevation']}" for w in sorted(raw['walls'],key=lambda w:w['elevation'])]
         order+=[f'RFI-{i:02d}' for i in range(1,math.ceil(pending/11)+1)]
+        order+=_cut_ticket_sheets(detail_package)
         return {name:f'{group}-{n}' for n,name in enumerate(order,1)}
     sd=[s['sheet_no'] for s in pkg['sheet_contract']]
     first=[x for x in ('SD-02','SD-03','SD-01') if x in sd]
@@ -41,6 +48,7 @@ def _sheet_numbers(raw,pkg,detail_package,coordination):
     order+=[f'SN-{i:02d}' for i in range(1,max(1,math.ceil(len(detail_package['stone_types'])/22))+1)]
     order+=['GN-01']+[f"SV-{w['elevation']}" for w in sorted(raw['walls'],key=lambda w:w['elevation'])]
     order+=[x for x in sd if x=='SD-05']+[f'RFI-{i:02d}' for i in range(1,math.ceil(pending/11)+1)]
+    order+=_cut_ticket_sheets(detail_package)
     return {name:f'{group}-{n}' for n,name in enumerate(order,1)}
 
 
@@ -203,7 +211,12 @@ def _generate(raw, approval_lookup, output_dir, language='en'):
         annotate_numbering(doc, detail_package)
         annotate_general_notes(doc, facade_review, detail_package)
         annotate_survey(doc, site_survey, raw, detail_package)
+        from elevation_marks import annotate_elevation_marks
+        annotate_elevation_marks(doc, detail_package)
         if dq:house_style_dq.finish_sheets(doc,detail_package)
+        # Cut tickets come after the DQ finish so their own A3 sheets keep their title strip.
+        from cut_tickets import annotate_cut_tickets
+        annotate_cut_tickets(doc, detail_package, project=project.name, revision=project.revision)
         # General drafting rules (drafting_standards/standards.json): line widths, linetypes,
         # thin hatches, metric units, no-plot layers.
         from drafting_standards import apply as apply_drafting_standards, audit as audit_drafting

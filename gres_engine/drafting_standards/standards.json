@@ -143,7 +143,15 @@
     "GR-SECTION-CLOSURE": "CUT",
     "GR-SECTION-SLAB": "CUT",
     "GR-GENERAL-NOTE": "TEXT",
-    "GR-SURVEY": "TEXT"
+    "GR-SURVEY": "TEXT",
+    "GR-MARK-FILL": "THIN",
+    "GR-MARK-LEGEND": "TEXT",
+    "GR-CT-STONE": "CUT",
+    "GR-CT-TEXT": "TEXT",
+    "GR-CT-RFI": "TEXT",
+    "GR-CT-DIM": "THIN",
+    "GR-CT-EDGE": "VISIBLE",
+    "GR-CT-EDGE-RFI": "THIN"
   },
   "system_layers": [
     "0"

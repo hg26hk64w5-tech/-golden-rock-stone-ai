@@ -654,3 +654,15 @@ def finish_sheets(doc, package):
         if prefix in ('PL', 'FL'):
             title = titles[prefix] + [(package.get('part_titles') or {}).get(name) or f'PART {int(name.split("-")[1])}']
         frame_and_strip(doc, lay, package['sheet_info'], title, 'AS SHOWN' if prefix in ('HL', 'PL', 'DT') else '-')
+
+
+def finish_cut_ticket(doc, lay, info: dict, mark: str):
+    """A cut ticket drawn on A4 (0..277 x 0..190) put on the DQ A3 sheet: the drawing moves above
+    the title strip (y 6..40) and the sheet gets the DQ frame and strip."""
+    ents = [e for e in lay if e.dxftype() != 'VIEWPORT']
+    lay.page_setup(size=(420, 297), margins=(0, 0, 0, 0))
+    for e in ents:
+        e.translate(10, 50, 0)
+    title = load_style()['sheet_titles'].get('CT', ['Wall Finish', 'Cut Ticket'])
+    frame_and_strip(doc, lay, info, title + [mark], 'NTS')
+

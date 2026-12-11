@@ -523,6 +523,7 @@ def _junction_details(raw,wall,panels,fix,cursor):
             joint_orientation=jn['orientation'],adjacent_kind=jn['adjacent_kind'],stone_side=side,
             missing=sorted(set(missing)),status='RFI_REQUIRED' if missing else 'COORDINATION_DRAFT',
             values=values,stone_thickness_mm=t,point_mm=pt,panel_ids=ids,opening_kind='WALL',
+            edge_of_panel={i:(('RIGHT' if vert else 'TOP') if side=='BEFORE' else ('LEFT' if vert else 'BOTTOM')) for i in ids},
             substrate=wall.get('substrate'),specs=specs,sources=srcs,
             holds=['ADJACENT_SYSTEM_COORDINATION_PENDING','FIXING_CONNECTION_DESIGN_PENDING','STRUCTURAL_REVIEW_PENDING']))
     return out
@@ -585,13 +586,15 @@ def _movement_joint_details(raw,wall,panels,fix,cursor):
             if _usable(f,mj.get(f)):specs[f]=mj[f]['value']
             else:missing.append('movement_joint.'+f)
         if wall['fixing_system']!='U_CHANNEL':missing.append('SYSTEM_DETAIL_NOT_IMPLEMENTED')
-        ids=[]
+        ids=[];edge_of_panel={}
         if 'position_mm' in values:
             pos=values['position_mm'];lo,hi=(0,2) if vert else (1,3)
             before=[p['id'] for p in panels if abs(p['bbox_mm'][hi]-pos)<=tol]
             after=[p['id'] for p in panels if abs(p['bbox_mm'][lo]-pos)<=tol]
             if not before or not after:missing.append('MOVEMENT_JOINT_NOT_ON_PANEL_JOINT')
             ids=before+after
+            # which edge of each stone the joint runs along (cut tickets)
+            edge_of_panel={**{i:'RIGHT' if vert else 'TOP' for i in before},**{i:'LEFT' if vert else 'BOTTOM' for i in after}}
         if all(f in values for f in ('joint_mm','backer_rod_mm')) and values['backer_rod_mm']<=values['joint_mm']:
             missing.append('BACKER_ROD_TOO_SMALL')
         if all(f in values for f in ('sealant_depth_mm','backer_rod_mm')) and values['sealant_depth_mm']+values['backer_rod_mm']>t:
@@ -603,7 +606,7 @@ def _movement_joint_details(raw,wall,panels,fix,cursor):
         srcs.update({'installation.'+f:fix[f]['source'] for f in (*FIXING_FIELDS,*OPTIONAL_FIXING_FIELDS) if _usable(f,fix.get(f))})
         out.append(dict(id='D-'+token,wall_id=wall['id'],opening_id=mj['id'],side='MOVEMENT_JOINT',joint_orientation=mj['orientation'],
             missing=sorted(set(missing)),status='RFI_REQUIRED' if missing else 'COORDINATION_DRAFT',
-            values=values,stone_thickness_mm=t,point_mm=pt,panel_ids=ids,opening_kind='WALL',
+            values=values,stone_thickness_mm=t,point_mm=pt,panel_ids=ids,opening_kind='WALL',edge_of_panel=edge_of_panel,
             substrate=wall.get('substrate'),specs=specs,sources=srcs,
             holds=['FIXING_CONNECTION_DESIGN_PENDING','STRUCTURAL_REVIEW_PENDING','MOVEMENT_JOINT_DESIGN_PENDING']))
     return out

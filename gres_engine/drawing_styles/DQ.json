@@ -138,6 +138,10 @@
     "QT": [
       "Wall Finish",
       "Quantities"
+    ],
+    "CT": [
+      "Wall Finish",
+      "Cut Ticket"
     ]
   },
   "order": [
