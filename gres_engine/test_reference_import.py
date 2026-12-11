@@ -1,6 +1,6 @@
-"""Reading a reference shop drawing (DQ-26-801 structure) and redrawing its parts in the DQ style.
+"""Reading a reference shop drawing (DQ structure) and redrawing its parts in the DQ style.
 
-A small synthetic reference is built here with the same structure as the real file: A3 frame on
+A small synthetic reference is built here with the same structure as a real reference file: A3 frame on
 layer 'Layout' with the sheet number inside, panel grid as lines on layer '0' (metres), the
 engineer's dimensions, 'PART n' and '<area> SQM' labels.
 """
@@ -67,7 +67,7 @@ class Extraction(unittest.TestCase):
         reference(self.path)
         parts = extract_parts(self.path, sheets=('1-6',))
         out = os.path.join(self.dir, 'out.dxf')
-        r = redraw_dq(parts, out, dict(owner='DOUBLE Q', project='TEST', project_no='DQ-1', status='S0 WIP - NOT FOR CONSTRUCTION'))
+        r = redraw_dq(parts, out, dict(owner='SAMPLE CO', project='TEST', project_no='DQ-1', status='S0 WIP - NOT FOR CONSTRUCTION'))
         self.assertTrue(r['drafting_audit']['passed'], r['drafting_audit']['findings'])
         doc = ezdxf.readfile(out)
         dims = sorted(t.dxf.text for t in doc.layouts.get('PL-01').query('TEXT[layer=="GR-DIMS"]'))

@@ -58,7 +58,7 @@ def build_payload(parts_doc: dict, profile: dict, *, material_code: str, thickne
     return apply_profile(raw, profile), excluded
 
 
-def main(project: str = 'D139') -> Dict[str, object]:
+def main(project: str) -> Dict[str, object]:
     from project_profiles import load_profile
     profile = load_profile(project)
     parts = json.loads((ROOT / 'projects' / f'{project}_parts_from_reference.json').read_text())
@@ -73,4 +73,5 @@ def main(project: str = 'D139') -> Dict[str, object]:
 
 
 if __name__ == '__main__':
-    print(main())
+    import sys
+    print(main(sys.argv[1]))

@@ -1,0 +1,48 @@
+{
+  "project_code": "SAMPLE_DQ",
+  "owner": "SAMPLE CO",
+  "client": "SAMPLE CLIENT LLC",
+  "location": "SAMPLE DISTRICT, SAMPLE CITY",
+  "project_no": "SMP-00-001",
+  "sheet_group": 1,
+  "materials": [
+    {
+      "code": "EWMB-01",
+      "description": "SAMPLE BEIGE STONE 20 MM",
+      "source": "Synthetic test profile"
+    },
+    {
+      "code": "EWST-02",
+      "description": null,
+      "source": "Synthetic test profile (description deliberately not given)"
+    }
+  ],
+  "fixing_components": {
+    "system": "U_CHANNEL",
+    "value": [
+      "ALUMINUM LOAD BEARING L-BRACKET",
+      "ALUMINUM RESTRAINT L-BRACKET",
+      "STAINLESS STEEL WEDGE ANCHOR",
+      "STAINLESS STEEL FACADE SCREW",
+      "SPRING NUT",
+      "STAINLESS STEEL FLAT BOLT",
+      "U CHANNEL"
+    ],
+    "verified": true,
+    "source": "Synthetic test profile"
+  },
+  "notes": [
+    "Synthetic profile for tests and samples: not a real project."
+  ],
+  "drawing_style": "DQ",
+  "owner_details": [
+    "SAMPLE ADDRESS LINE 1",
+    "SAMPLE ADDRESS LINE 2"
+  ],
+  "substrate": {
+    "value": "CONCRETE AND AAC BLOCK (MIXED)",
+    "verified": true,
+    "source": "Synthetic test profile",
+    "anchor_rule": "ANCHOR TYPE AT EACH FIXING PER SUBSTRATE FOUND ON SITE: WEDGE ANCHOR IN CONCRETE, FACADE SCREW IN AAC BLOCK. SIZES, SPACING AND CAPACITY AS PER THE APPROVED SUBMITTAL."
+  }
+}

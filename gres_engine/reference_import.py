@@ -1,4 +1,4 @@
-"""Read the wall parts of a reference shop drawing (DQ-26-801 style: sheets drawn as A3 frames in
+"""Read the wall parts of a reference shop drawing (DQ style: sheets drawn as A3 frames in
 model space, metres, panel grids as lines, "PART n" + "<area> SQM" labels) and turn every part
 into panels in mm, checked against the area the drawing states.
 

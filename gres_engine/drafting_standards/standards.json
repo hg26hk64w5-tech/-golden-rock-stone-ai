@@ -353,7 +353,7 @@
     ],
     "ref": "ISO 129-1",
     "display_factor_from_mm": 0.1,
-    "unit_source": "Company practice (shop drawing DQ-26-801, Eng. Khalil): dimensions in cm, levels in m. Model geometry stays in mm."
+    "unit_source": "Company practice (approved shop drawings): dimensions in cm, levels in m. Model geometry stays in mm."
   },
   "levels": {
     "unit": "m",

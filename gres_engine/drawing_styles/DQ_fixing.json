@@ -1,6 +1,6 @@
 {
   "name": "DQ U-channel fixing layout",
-  "source": "Learned from DQ-26-801 sheets 1-12..1-15 (Eng. Khalil, Villa D139) - measured, see projects/D139_reference_review.md",
+  "source": "Measured from the fixing layout sheets of an approved reference shop drawing",
   "channel_width_mm": 40,
   "edge_offset_mm": 200,
   "single_channel_below_width_mm": 540,

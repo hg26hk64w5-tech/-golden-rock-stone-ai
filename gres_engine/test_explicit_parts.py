@@ -1,10 +1,9 @@
 """Irregular parts in the engine: walls whose panels come explicitly from a verified source
-(the approved shop drawing DQ-26-801) are drawn, numbered and scheduled exactly as given."""
+(an approved shop drawing) are drawn, numbered and scheduled exactly as given. Uses synthetic
+parts (sample_parts.py) and the synthetic profile projects/SAMPLE_DQ.json."""
 import copy
-import json
 import tempfile
 import unittest
-from pathlib import Path
 
 import ezdxf
 
@@ -12,20 +11,20 @@ import explicit_parts
 from guarded_draftsman import generate
 from parts_payload import build_payload, part_elevation
 from project_profiles import load_profile
+from sample_parts import sample_parts
 from test_merge_guard import lookup
 
-ROOT = Path(__file__).resolve().parent
-PARTS = json.loads((ROOT / 'projects' / 'D139_parts_from_reference.json').read_text())
-D139 = load_profile('D139')
+PARTS = sample_parts()
+SAMPLE = load_profile('SAMPLE_DQ')
 
 
 def wall(panels, verified=True, source='TEST SHEET', W=2000, H=1000):
     return dict(id='W1', elevation='P1', width=W, height=H, panels=dict(value=panels, verified=verified, source=source))
 
 
-def small_payload(names=('PART 5', 'PART 6')):
+def small_payload(names=('PART 1', 'PART 2')):
     doc = dict(PARTS, parts=[p for p in PARTS['parts'] if p['part'] in names])
-    raw, excluded = build_payload(doc, D139, material_code='EWMB-01', thickness_mm=20)
+    raw, excluded = build_payload(doc, SAMPLE, material_code='EWMB-01', thickness_mm=20)
     return raw, excluded
 
 
@@ -52,7 +51,7 @@ class Validate(unittest.TestCase):
         self.assertTrue(any('overlap' in e for e in errors))
 
     def test_corner_square_and_rounding_are_not_clashes(self):
-        # returns crossing at a corner (50 x 50, as drawn on DQ-26-801) and a 0.2 mm rounding sliver
+        # returns crossing at a corner (50 x 50) and a 0.2 mm rounding sliver
         _, errors, warnings = explicit_parts.validate(wall([dict(id='a', bbox_mm=[0, 0, 1000, 500]),
                                                             dict(id='b', bbox_mm=[950, 450, 1000, 500], strip=True),
                                                             dict(id='c', bbox_mm=[999.8, 0, 1050, 500], strip=True)]))
@@ -71,15 +70,15 @@ class Validate(unittest.TestCase):
 
 
 class Payload(unittest.TestCase):
-    def test_d139_payload(self):
-        raw, excluded = build_payload(PARTS, D139, material_code='EWMB-01', thickness_mm=20)
-        self.assertEqual([e['part'] for e in excluded], ['PART 4'])        # area RFI: never drawn by guess
-        self.assertEqual(sorted(w['elevation'] for w in raw['walls']), ['P1', 'P2', 'P3', 'P5', 'P6'])
+    def test_sample_payload(self):
+        raw, excluded = build_payload(PARTS, SAMPLE, material_code='EWMB-01', thickness_mm=20)
+        self.assertEqual([e['part'] for e in excluded], ['PART 3'])        # area RFI: never drawn by guess
+        self.assertEqual(sorted(w['elevation'] for w in raw['walls']), ['P1', 'P2'])
         self.assertEqual(raw['levels'], [])                                # no level invented
         for w in raw['walls']:
             self.assertTrue(w['panels']['verified'])
             self.assertIn('DRAWING', w['panels']['source'].upper())
-            self.assertEqual(w['substrate'], 'CONCRETE AND AAC BLOCK (MIXED)')   # client decision, from the profile
+            self.assertEqual(w['substrate'], 'CONCRETE AND AAC BLOCK (MIXED)')   # from the profile
         self.assertIn('WEDGE ANCHOR IN CONCRETE', raw['anchor_rule'])
         self.assertEqual(part_elevation('PART 12'), 'P12')
 
@@ -114,15 +113,16 @@ class Engine(unittest.TestCase):
         r = generate(raw, lookup(raw), tempfile.mkdtemp())
         self.assertEqual(r['status'], 'CAD_GENERATED')
         self.assertIn('SUBSTRATE_NOT_CONFIRMED', r['blockers'])
-        self.assertEqual(sorted(x['id'] for x in r['deferred_rfis']), ['RFI-WP5-SUBSTRATE', 'RFI-WP6-SUBSTRATE'])
+        self.assertEqual(sorted(x['id'] for x in r['deferred_rfis']), ['RFI-WP1-SUBSTRATE', 'RFI-WP2-SUBSTRATE'])
 
     def test_exactly_the_given_panels(self):
-        self.assertEqual(self.r['geometry_qa']['explicit_walls'], ['WP5', 'WP6'])
+        self.assertEqual(self.r['geometry_qa']['explicit_walls'], ['WP1', 'WP2'])
         q = {x['part']: x for x in self.r['detail_package']['quantities']}
-        self.assertEqual(q['PART 5']['drawn_m2'], 37.587)
-        self.assertEqual(q['PART 5']['clips'], 153)                        # as counted on the reference
-        self.assertEqual(q['TOTAL']['stated_m2'], 75.2)
-        self.assertAlmostEqual(self.r['detail_package']['parts_schedule']['drawn_area_m2'], 2 * 37.587, places=2)
+        self.assertEqual(q['PART 1']['drawn_m2'], 6.0)
+        self.assertEqual(q['PART 1']['clips'], 30)                         # 3 columns x 2 channels x 5 joints
+        self.assertEqual(q['PART 2']['clips'], 16)                         # 2 columns x 2 channels x 4 joints
+        self.assertEqual(q['TOTAL']['stated_m2'], 9.6)
+        self.assertAlmostEqual(self.r['detail_package']['parts_schedule']['drawn_area_m2'], 9.6, places=2)
 
     def test_sheet_set_for_parts(self):
         n = self.r['detail_package']['sheet_numbers']
@@ -132,10 +132,10 @@ class Engine(unittest.TestCase):
             self.assertIn(s, n)
         self.assertFalse([x for x in names if x.startswith(('SD-', 'CL-'))])
         texts = lambda s: [t.dxf.text for t in self.doc.layouts.get(s).query('TEXT')]
-        self.assertIn('PART 5', texts('HL-01'))
+        self.assertIn('PART 1', texts('HL-01'))
         self.assertIn('Elevations', texts('HL-01'))                        # not "Front & Rear"
-        self.assertIn('PART 6', texts('PL-02'))
-        self.assertIn('PART 6', texts('FL-02'))
+        self.assertIn('PART 2', texts('PL-02'))
+        self.assertIn('PART 2', texts('FL-02'))
 
     def test_bad_explicit_panels_stop_the_package(self):
         raw = copy.deepcopy(self.raw)

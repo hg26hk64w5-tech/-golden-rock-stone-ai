@@ -1,7 +1,7 @@
-"""DQ house style (drawing_styles/DQ.json): the sheet set and title strip of the approved shop
-drawing DQ-26-801 (Eng. Khalil, Villa D139), drawn by the engine from verified project data.
+"""DQ house style (drawing_styles/DQ.json): the sheet set and title strip of an approved
+reference shop drawing, drawn by the engine from verified project data.
 
-Sheets (A3, paper coordinates, double frame + bottom title strip measured from his DXF):
+Sheets (A3, paper coordinates, double frame + bottom title strip measured from the reference DXF):
   HL-01 / HL-02  highlighted elevations: stone filled per material, legend with swatches,
                  view title under each elevation, levels; detail callouts are placed here
   PL-nn          PARTS LAYOUT per wall: every panel joint dimensioned (cm), overall dimensions,

@@ -1,8 +1,7 @@
-"""Company house style learned from the approved shop drawing DQ-26-801 (Eng. Khalil, Villa D139)
-and the client's decisions of 2026-12-09: dimensions in cm, every panel joint dimensioned with
-the stone area, material legend, client / location / project no. in the title block, sheets
-numbered by group (1-1, 1-2 ...), approved fixing components as project data, the company on
-the title block per project (DOUBLE Q for D139)."""
+"""Company house style: dimensions in cm, every panel joint dimensioned with the stone area,
+material legend, client / location / project no. in the title block, sheets numbered by group
+(1-1, 1-2 ...), approved fixing components as project data, the company on the title block per
+project. Uses the synthetic profile projects/SAMPLE_DQ.json (not a real project)."""
 import tempfile
 import unittest
 
@@ -15,7 +14,7 @@ from test_base_detail import base_fixture
 from test_corner_detail import corner_fixture
 from test_merge_guard import lookup
 
-D139 = load_profile('D139')
+SAMPLE = load_profile('SAMPLE_DQ')
 
 
 def build(raw):
@@ -51,10 +50,10 @@ class Units(unittest.TestCase):
 
 
 class Elevations(unittest.TestCase):
-    """Default (GRES) sheet set with the D139 project data."""
+    """Default (GRES) sheet set with the sample project data."""
     @classmethod
     def setUpClass(cls):
-        raw = apply_profile(base_fixture(), dict(D139, drawing_style=None))
+        raw = apply_profile(base_fixture(), dict(SAMPLE, drawing_style=None))
         cls.r, cls.doc = build(raw)
 
     def test_chain_dimensions_close_on_the_overall(self):
@@ -78,17 +77,17 @@ class Elevations(unittest.TestCase):
     def test_material_legend(self):
         t = texts(self.doc.layouts.get('SD-02'))
         self.assertIn('LEGEND', t)
-        self.assertIn('EWMB-01  -  BEIGE TRAVERTINE ROMANO CLASSICO 20 MM', t)
+        self.assertIn('EWMB-01  -  SAMPLE BEIGE STONE 20 MM', t)
         self.assertIn('EWST-02  -  -', t)           # description not stated: shown as '-'
 
     def test_title_block_per_project(self):
         for name in ('SD-02', 'DT-001', 'SN-01', 'FX-01'):
             t = texts(self.doc.layouts.get(name))
             joined = ' | '.join(t)
-            self.assertIn('DOUBLE Q', joined, name)
-            self.assertIn('DQ-26-801', joined, name)
-            self.assertIn('APLAGO', joined, name)
-            self.assertIn('PALM JUMEIRAH', joined, name)
+            self.assertIn('SAMPLE CO', joined, name)
+            self.assertIn('SMP-00-001', joined, name)
+            self.assertIn('SAMPLE CLIENT LLC', joined, name)
+            self.assertIn('SAMPLE CITY', joined, name)
         self.assertNotIn('GOLDEN ROCK MARBLE', ' '.join(texts(self.doc.layouts.get('SD-02'))))
 
     def test_group_sheet_numbers_everywhere(self):
@@ -108,9 +107,9 @@ class Elevations(unittest.TestCase):
 
     def test_fixing_schedule_and_labels(self):
         dp = self.r['detail_package']
-        self.assertEqual(dp['fixing_schedule'][0]['components'], D139['fixing_components']['value'])
+        self.assertEqual(dp['fixing_schedule'][0]['components'], SAMPLE['fixing_components']['value'])
         fx = texts(self.doc.layouts.get('FX-01'))
-        for c in D139['fixing_components']['value']:
+        for c in SAMPLE['fixing_components']['value']:
             self.assertIn(c, fx)
         ready = [d for d in dp['details'] if not d['missing']]
         self.assertTrue(ready)
@@ -137,17 +136,17 @@ class FixingComponentsAreData(unittest.TestCase):
 
 
 class Profiles(unittest.TestCase):
-    def test_d139_profile(self):
-        self.assertEqual(validate_profile(D139), [])
-        self.assertEqual(D139['owner'], 'DOUBLE Q')
-        self.assertEqual(D139['project_no'], 'DQ-26-801')
+    def test_sample_profile(self):
+        self.assertEqual(validate_profile(SAMPLE), [])
+        self.assertEqual(SAMPLE['owner'], 'SAMPLE CO')
+        self.assertEqual(SAMPLE['project_no'], 'SMP-00-001')
 
     def test_apply_does_not_overwrite_payload(self):
         raw = base_fixture()
         raw['client'] = 'STATED IN PAYLOAD'
-        out = apply_profile(raw, D139)
+        out = apply_profile(raw, SAMPLE)
         self.assertEqual(out['client'], 'STATED IN PAYLOAD')
-        self.assertEqual(out['owner'], 'DOUBLE Q')
+        self.assertEqual(out['owner'], 'SAMPLE CO')
         self.assertNotIn('owner', raw)              # input untouched
         self.assertTrue(all('fixing_components' in w['installation'] for w in out['walls']))
 
@@ -158,15 +157,15 @@ class Profiles(unittest.TestCase):
             load_profile('../etc')
 
 
-class KhalilStyle(unittest.TestCase):
-    """drawing_style DQ: the sheet set and title strip of DQ-26-801, drawn from project data."""
+class DQStyle(unittest.TestCase):
+    """drawing_style DQ: the DQ sheet set and title strip, drawn from project data."""
     @classmethod
     def setUpClass(cls):
-        cls.raw = apply_profile(base_fixture(), D139)
+        cls.raw = apply_profile(base_fixture(), SAMPLE)
         cls.r, cls.doc = build(cls.raw)
         cls.numbers = cls.r['detail_package']['sheet_numbers']
 
-    def test_package_order_like_khalil(self):
+    def test_dq_package_order(self):
         self.assertEqual(self.r['status'], 'CAD_GENERATED')
         self.assertTrue(self.r['drafting_audit']['passed'], self.r['drafting_audit']['findings'])
         self.assertTrue(self.r['method_audit']['passed'], self.r['method_audit']['findings'])
@@ -185,9 +184,9 @@ class KhalilStyle(unittest.TestCase):
             t = texts(lay)
             for label in ('PROJECT TITLE:', 'LOCATION:', 'CLIENT :', 'SHEET TITLE :', 'SHEET NO.:', 'Rev.:', 'Date:', 'Project no.:'):
                 self.assertIn(label, t, (lay.name, label))
-            self.assertIn('DOUBLE Q', t)
+            self.assertIn('SAMPLE CO', ' '.join(t))   # the company cell wraps before it shrinks
             self.assertIn(self.numbers[lay.name], t)
-            self.assertIn('DQ-26-801', t)
+            self.assertIn('SMP-00-001', t)
             self.assertTrue(any(x.startswith('STATUS: S0 WIP') for x in t), lay.name)
             frames = sorted(tuple(round(c, 1) for p in e.get_points() for c in p[:2])
                             for e in lay.query('LWPOLYLINE[layer=="GR-BORDER"]') if len(e) == 4)

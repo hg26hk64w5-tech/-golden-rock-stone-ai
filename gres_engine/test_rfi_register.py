@@ -37,7 +37,7 @@ class Register(unittest.TestCase):
     def test_drawn_and_exported(self):
         out = tempfile.mkdtemp()
         items = build_items([part('PART 4', 'RFI_REQUIRED', 37.8, 33.9)], [], schedule([]))
-        r = draw(items, dict(owner='DOUBLE Q', project='T', project_no='DQ-1', status='S0'), os.path.join(out, 'r.dxf'), os.path.join(out, 'r.pdf'))
+        r = draw(items, dict(owner='SAMPLE CO', project='T', project_no='DQ-1', status='S0'), os.path.join(out, 'r.dxf'), os.path.join(out, 'r.pdf'))
         self.assertTrue(r['drafting_audit']['passed'], r['drafting_audit']['findings'])
         self.assertTrue(os.path.getsize(r['pdf']) > 1000)
 

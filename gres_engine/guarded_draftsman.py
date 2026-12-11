@@ -180,8 +180,8 @@ def _generate(raw, approval_lookup, output_dir, language='en'):
         detail_package['parts_schedule']=stone_schedule(parts,w.stone_thickness_mm.value,max_panel_height_mm=w.max_panel_height_mm)
         detail_package['quantities']=part_quantities(parts,fix,detail_package['parts_schedule'])
     detail_package['view_transforms']=pkg.get('view_transforms',{})
-    # Title-block data per project (the company on the drawing is the project's, e.g. DOUBLE Q
-    # for D139); anything not given prints as '-'. Sheets are numbered by group: 1-1, 1-2 ...
+    # Title-block data per project (the company on the drawing is the project's own);
+    # anything not given prints as '-'. Sheets are numbered by group: 1-1, 1-2 ...
     sheet_info=dict(owner=raw.get('owner'),project=project.name,drawing_ref=project.drawing_prefix,
                     revision=project.revision,client=raw.get('client'),location=raw.get('location'),
                     project_no=raw.get('project_no'),style=raw.get('drawing_style'),owner_details=raw.get('owner_details'),**issue)

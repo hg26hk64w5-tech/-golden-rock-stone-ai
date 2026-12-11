@@ -1,6 +1,6 @@
 {
   "name": "DQ",
-  "description": "House style of the approved shop drawing DQ-26-801 (Eng. Khalil, Villa D139), measured from its DXF (sheet 1-10) in paper mm on A3. Text heights snapped to the ISO lettering series.",
+  "description": "House style of an approved reference shop drawing, measured from its DXF in paper mm on A3. Text heights snapped to the ISO lettering series.",
   "paper": [
     420,
     297

@@ -145,40 +145,36 @@ PL / FL per part, SN and QT from the stone schedule; CL dropped). Missing levels
 unconfirmed substrate no longer stop a DQ drawing: no level is drawn, and both stay open as
 release blockers (`LEVELS_NOT_PROVIDED`, `SUBSTRATE_NOT_CONFIRMED`, `deferred_rfis`). The
 default style still requires the four facades A-D.
-D139 substrate (client, 2026-12-10): concrete and AAC block, mixed, drawing unaffected. The
-profile's `substrate` fills every wall and its `anchor_rule` goes on NT-01 (wedge anchor in
-concrete, universal frame anchor / facade screw in AAC block, chosen at each fixing on site).
+A profile's `substrate` fills every wall and its `anchor_rule` goes on NT-01 (for example:
+wedge anchor in concrete, facade screw in AAC block, chosen at each fixing on site).
 
-`gres_engine/parts_payload.py` turns the parts read off DQ-26-801 into engine input
-(`projects/D139_payload_DRAFT.json`): PART 1, 2, 3, 5, 6; PART 4 left out (area RFI).
-D139 engine package: 20 sheets, 559 stones, 240.69 of 241.5 m2 stated (-0.33 %),
-511.78 m U-channel, 1 195 clips (PART 5: 153 = the reference).
+`gres_engine/parts_payload.py` turns the parts read off a reference drawing into engine input
+(`projects/<code>_payload_DRAFT.json`); parts whose area does not agree are left out as RFIs.
+Client project data is not kept in this repository; tests use the synthetic profile
+`projects/SAMPLE_DQ.json` and the synthetic parts in `gres_engine/sample_parts.py`.
 
 ## RFI register from the review (v2.6)
 
 `gres_engine/rfi_register.py` builds the questions for the reference drawing's author from the
 checks themselves (area mismatch, oversized stones, channel positions vs the learned rule,
 missing bracket / anchor layout, plus document-control notes), each with sheet, evidence and
-impact, draws them on DQ sheets and exports a PDF. D139: 8 RFIs (`projects/D139_RFI_register.json`).
-Correction in this version: mirrored clip symbols are the clip orientation, one clip per point
-(D139: 1 556 clips; PART 5: 153 = the reference).
+impact, draws them on DQ sheets and exports a PDF.
+Correction in this version: mirrored clip symbols are the clip orientation, one clip per point.
 
 ## Stone schedule and quantities from parts (v2.5)
 
 `gres_engine/parts_schedule.py`: stones from the parts' panels (thin faces are the stone's own
 returns), one mark per identical stone, oversized stones flagged; quantities per part (stated vs
 drawn area, stones, channel metres, clips) with a total. `redraw_dq` now adds the marks on the
-parts sheets, SN stone schedule sheets and a QT quantities sheet. D139 draft: 652 stones /
-106 marks / 638.64 m channel / 1 556 clips.
+parts sheets, SN stone schedule sheets and a QT quantities sheet.
 
 ## Fixing layout learned from the reference (v2.4)
 
 `gres_engine/fixing_layout.py` + `drawing_styles/DQ_fixing.json`: the U-channel rule measured on
 the reference fixing sheets (two channels 200 mm from the panel edges, one centre channel under
 540 mm, each stone with its own return, one clip at every horizontal joint, 100 mm overhang).
-Reproduces 80 of the reference's 89 channels (PART 3/5/6 exactly). FL fixing layout sheets with
-channel positions in cm, channel metres and clip count are drawn in the DQ package and in
-`redraw_dq`; the rest is listed for the engineer in `projects/D139_reference_review.md`.
+FL fixing layout sheets with channel positions in cm, channel metres and clip count are drawn
+in the DQ package and in `redraw_dq`.
 
 ## Reading a reference shop drawing (v2.3)
 
@@ -186,30 +182,28 @@ channel positions in cm, channel metres and clip count are drawn in the DQ packa
 shop drawing (A3 frames in model space, panel grid as lines, "PART n" + "<area> SQM"): each part
 becomes panels in mm with the engineer's own dimension rows, checked against the stated area
 (1 % tolerance, else RFI) and against the panel edges. `redraw_dq()` redraws the parts in the DQ
-style with his dimension values. D139: 5 of 6 parts match; PART 4 is an RFI
-(`projects/D139_reference_review.md`). Needs `shapely` (requirements-dev).
+style with the reference's dimension values. Needs `shapely`.
 
-## DQ drawing style (v2.2) - drawing like Eng. Khalil
+## DQ drawing style (v2.2)
 
-`drawing_style: "DQ"` (set by `projects/D139.json`) makes the engine produce the sheet set of the
-reference shop drawing DQ-26-801, from verified project data. The title strip and frames were
-measured from his DXF (`gres_engine/drawing_styles/DQ.json`); `gres_engine/house_style_dq.py` draws:
+`drawing_style: "DQ"` (set in a project profile, e.g. `projects/SAMPLE_DQ.json`) makes the engine
+produce the DQ sheet set from verified project data. The title strip and frames were measured
+from a reference DXF (`gres_engine/drawing_styles/DQ.json`); `gres_engine/house_style_dq.py` draws:
 HL highlighted elevations (stone filled per material, legend with swatches, view titles, levels,
 detail callouts in rows outside the facade), PL parts layouts per wall (every joint dimensioned in
 cm, overall dimensions, stone marks, PART n + SQM), NT general notes, and puts the DQ frame and
-strip on the detail, fixing, schedule and RFI sheets. Sheets are numbered 1-1 ... in his order.
+strip on the detail, fixing, schedule, RFI and cut ticket sheets. Sheets are numbered 1-1 ...
 Our rules stay on: standard scales stated, STATUS / SCALE / DRAWN / CHECKED in the strip's logo
 cell, audits must pass. Without a style the default GRES sheet set is produced as before.
 
-## Company house style (v2.1) - from the approved shop drawing DQ-26-801
+## Company house style (v2.1)
 
-Learned from Eng. Khalil's Villa D139 shop drawing and the client's decisions (see
-`gres_engine/projects/D139_reference_review.md`): dimensions in cm (levels in m; model stays mm),
+Learned from an approved shop drawing: dimensions in cm (levels in m; model stays mm),
 every panel joint dimensioned on the elevations with the stone face area, material legend and
 code on the elevations, client / location / project no. in the title block with the company per
 project, sheets numbered by group (1-1, 1-2 ...) and used by the detail callouts, approved fixing
 components as project data with a fixing schedule sheet (FX-01). Per-project data lives in
-`gres_engine/projects/<code>.json` (D139 = DOUBLE Q); `project_profiles.apply_profile()` fills it
+`gres_engine/projects/<code>.json`; `project_profiles.apply_profile()` fills it
 into a payload without overwriting it. The audit also checks every dimension reads its measured
 length in cm and that no text runs outside the printable area.
 
