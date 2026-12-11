@@ -10,6 +10,7 @@ from fabrication_schedule import ScheduleExportRequest, XLSX_MEDIA_TYPE, schedul
 from gres_routes import router as gres_router
 import auth
 import pwa
+from fabrication_routes import router as fabrication_router
 
 app = FastAPI(title="Golden Rock Stone AI", version="1.7.0")
 
@@ -20,6 +21,7 @@ app.include_router(auth.router)
 auth.bootstrap_admin(auth.get_store())
 app.include_router(gres_router)
 app.include_router(pwa.router)
+app.include_router(fabrication_router)
 
 # In-memory cache of each user's most recent live analysis, so a later GET (e.g. a page
 # refresh, or the client simply re-reading the register) sees what that user just uploaded
@@ -255,10 +257,11 @@ def export_dxf(request: PlanRequest, http: Request):
 def export_xlsx(request: ScheduleExportRequest, http: Request):
     """Excel schedules (stones by mark, fixings, slabs to order, a cut ticket per mark) for one
     plan, PRELIMINARY - NOT FOR ORDERING. Same plan input as the DXF export, wrapped as
-    {"plan": {...}, "surface_finish": optional, "profile_cutting": optional cut list}."""
+    {"plan": {...}, "surface_finish": optional, "profile_cutting": optional cut list,
+    "fixing_specs": optional size / spec per fixing item}."""
     _remember_plan_request(http, request.plan)
     data = workbook_bytes(schedule_from_plan(request.plan, plan(request.plan), finish=request.surface_finish,
-                                             profile_cuts=request.profile_cutting))
+                                             profile_cuts=request.profile_cutting, fixing_specs=request.fixing_specs))
     return Response(data, media_type=XLSX_MEDIA_TYPE, headers={'Content-Disposition': 'attachment; filename=golden-rock-schedules-PRELIMINARY.xlsx'})
 
 @app.get('/app.js')
