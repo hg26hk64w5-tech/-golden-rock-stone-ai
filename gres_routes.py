@@ -48,6 +48,7 @@ import auth  # noqa: E402
 import gres_picks  # noqa: E402
 from gres_models import GresProjectSubmission  # noqa: E402
 from guarded_draftsman import generate as guarded_generate  # noqa: E402
+from fabrication_schedule import XLSX_MEDIA_TYPE, schedule_from_gres, workbook_bytes  # noqa: E402
 
 router = APIRouter(prefix="/api/gres", tags=["GRES guarded generation"])
 
@@ -140,7 +141,17 @@ def generate_shop_drawing(submission: GresProjectSubmission):
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if result.get("status") == "CAD_GENERATED":
         result["download_url"] = f"/api/gres/shop-drawing/{submission.id}/{submission.revision}/dxf"
+        # Excel schedules next to the DXF, from the same detail package (PRELIMINARY - NOT FOR
+        # ORDERING). Same id/revision as the DXF, which generate() just created exclusively.
+        schedule = schedule_from_gres(result["detail_package"], project=submission.name, revision=submission.revision)
+        with _schedule_path(submission.id, submission.revision).open("xb") as out:
+            out.write(workbook_bytes(schedule))
+        result["schedule_download_url"] = f"/api/gres/shop-drawing/{submission.id}/{submission.revision}/xlsx"
     return result
+
+
+def _schedule_path(project_id: str, revision: str) -> Path:
+    return OUTPUT_DIR / f"{project_id}_{revision}_SCHEDULES_PRELIMINARY.xlsx"
 
 
 @router.get("/shop-drawing/{project_id}/{revision}/dxf")
@@ -151,6 +162,14 @@ def download_shop_drawing(project_id: str, revision: str):
     if not target.is_file():
         raise HTTPException(status_code=404, detail="No generated DXF for this project/revision")
     return FileResponse(str(target), media_type="application/dxf", filename=target.name)
+
+
+@router.get("/shop-drawing/{project_id}/{revision}/xlsx")
+def download_schedules(project_id: str, revision: str):
+    target = _schedule_path(_safe_segment(project_id, "project_id"), _safe_segment(revision, "revision"))
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="No Excel schedules for this project/revision")
+    return FileResponse(str(target), media_type=XLSX_MEDIA_TYPE, filename=target.name)
 
 
 # --- geometry picked in AutoCAD (add-in GRPICKWALL / GRPICKOPENING) ---------------------------
