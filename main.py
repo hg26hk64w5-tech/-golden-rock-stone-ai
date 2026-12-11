@@ -9,6 +9,7 @@ from cladding import PlanRequest, plan, SYSTEMS, WORKFLOW, FABRICATION_FIELDS
 from gres_routes import router as gres_router
 import auth
 import pwa
+from fabrication_routes import router as fabrication_router
 
 app = FastAPI(title="Golden Rock Stone AI", version="1.7.0")
 
@@ -19,6 +20,7 @@ app.include_router(auth.router)
 auth.bootstrap_admin(auth.get_store())
 app.include_router(gres_router)
 app.include_router(pwa.router)
+app.include_router(fabrication_router)
 
 # In-memory cache of each user's most recent live analysis, so a later GET (e.g. a page
 # refresh, or the client simply re-reading the register) sees what that user just uploaded
