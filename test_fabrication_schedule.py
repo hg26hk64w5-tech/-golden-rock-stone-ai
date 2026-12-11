@@ -7,8 +7,8 @@ from openpyxl import load_workbook
 
 import testing_support
 from cladding import PlanRequest, plan
-from fabrication_schedule import (BANNER, PLANNER_EDGE, RFI, SHEETS, assign_marks, schedule_from_gres, schedule_from_plan,
-                                  workbook_bytes)
+from fabrication_schedule import (BANNER, PLANNER_EDGE, RFI, SHEETS, FixingSpecs, assign_marks, compact_ids, expand_ids,
+                                  schedule_from_gres, schedule_from_plan, workbook_bytes)
 from cut_tickets import FINISH_RFI, NO_DETAIL  # gres_engine/ (put on sys.path by fabrication_schedule)
 from profile_cutting import ProfileCuttingRequest
 
@@ -59,7 +59,7 @@ class PlanScheduleTests(unittest.TestCase):
         self.assertEqual(mark[:5], ('ST-01', 'Travertine', p['thickness_mm'], round(p['width_mm'], 1),
                                     round(p['height_mm'], 1)))
         self.assertEqual(mark[5], RFI)  # edge work is not produced by the planner: never assumed
-        self.assertEqual(mark[8].split(', '), [x['id'] for x in self.panels])
+        self.assertEqual(expand_ids(mark[8]), [x['id'] for x in self.panels])
         listed = rows(self.wb['Stone list'])
         self.assertEqual([r[0] for r in listed], [x['id'] for x in self.panels])
         self.assertTrue(all(r[2] == 'ST-01' for r in listed))
@@ -164,6 +164,117 @@ class GresScheduleTests(unittest.TestCase):
         self.assertIn('Surface finish is not in the input.', [r[1] for r in rows(ws)])
 
 
+class PanelIdRangeTests(unittest.TestCase):
+    """Stones by mark lists panel IDs as ranges (A-P021~A-P024), as HS Toolbox's stone list does,
+    instead of a wall of single IDs. Every ID stays recoverable: expand_ids gives them all back."""
+
+    def test_consecutive_runs_become_one_range(self):
+        ids = ['A-P021', 'A-P022', 'A-P025', 'A-P026', 'A-P027', 'A-P028', 'A-P031', 'B-P001', 'B-P002', 'B-P003']
+        self.assertEqual(compact_ids(ids), 'A-P021~A-P022, A-P025~A-P028, A-P031, B-P001~B-P003')
+        self.assertEqual(expand_ids(compact_ids(ids)), ids)
+
+    def test_order_is_natural_and_odd_ids_are_kept_whole(self):
+        ids = ['P10', 'P9', 'P8', 'WALL-X', 'P1-2', 'P1-1', 'P1-3']
+        self.assertEqual(compact_ids(ids), 'P1-1~P1-3, P8~P10, WALL-X')
+        self.assertEqual(sorted(expand_ids(compact_ids(ids))), sorted(ids))
+
+    def test_zero_padding_must_match_to_join_a_range(self):
+        self.assertEqual(compact_ids(['A9', 'A10', 'A11']), 'A9~A11')
+        self.assertEqual(compact_ids(['A-P009', 'A-P010', 'A-P011']), 'A-P009~A-P011')
+        self.assertEqual(compact_ids(['A-P9', 'A-P010', 'A-P011']), 'A-P9, A-P010~A-P011')
+        self.assertEqual(compact_ids([]), '')
+
+    def test_villa_mark_cell_is_short(self):
+        ids = [f'{w}-P{n:03d}' for w in 'ABCD' for n in (21, 22, 25, 26, 27, 28, 31, 32)]
+        cell = compact_ids(ids)
+        self.assertEqual(cell.count(', ') + 1, 12)  # 32 IDs in 12 entries
+        self.assertEqual(sorted(expand_ids(cell)), sorted(ids))
+
+
+class EdgeWorkSheetTests(unittest.TestCase):
+    """Linear metres of each kind of edge work, as HS Toolbox totals processing in metres.
+    Lengths come from the stone's own face size; an edge with no confirmed finish is listed as RFI."""
+
+    def sheet(self, schedule):
+        return {r[0]: r for r in rows(workbook(schedule)['Edge work'])}
+
+    def test_gres_edges_measured_per_kind_with_rfi_kept(self):
+        t = self.sheet(schedule_from_gres(gres_package(), project='Villa', revision='R1'))
+        # ST-01 1050 x 700 has no details (4 edges); ST-02 1050 x 600 has a window head on its bottom edge.
+        self.assertEqual(t[NO_DETAIL][1:4], (7, 5.75, RFI))
+        self.assertEqual(t['WINDOW HEAD (RFI)'][1:4], (1, 1.05, RFI))
+        self.assertEqual(t['WINDOW HEAD (RFI)'][4], 'ST-02')
+        self.assertEqual(t['TOTAL'][1:3], (8, 6.8))
+
+    def test_confirmed_detail_is_not_flagged(self):
+        package = gres_package()
+        package['details'][0]['missing'] = []
+        t = self.sheet(schedule_from_gres(package, project='Villa', revision='R1'))
+        self.assertEqual(t['WINDOW HEAD'][1:4], (1, 1.05, 'From details'))
+
+    def test_planner_edges_are_all_rfi(self):
+        request = PlanRequest(**copy.deepcopy(BASE))
+        result = plan(request)
+        t = self.sheet(schedule_from_plan(request, result))
+        perimeter = sum(2 * (p['width_mm'] + p['height_mm']) for p in result['cutting_list']['items']) / 1000
+        self.assertEqual(t[PLANNER_EDGE][1], 4 * len(result['cutting_list']['items']))
+        self.assertAlmostEqual(t[PLANNER_EDGE][2], perimeter, places=3)
+        self.assertEqual(t[PLANNER_EDGE][3], RFI)
+
+    def test_no_stones_no_rows(self):
+        request = PlanRequest()
+        self.assertEqual(rows(workbook(schedule_from_plan(request, plan(request)))['Edge work']), [])
+
+
+class FixingSpecTests(unittest.TestCase):
+    """Each fixing row carries its size / spec, as faCADes lists bracket, anchor and screw sizes.
+    A spec the input does not give is RFI, never a typical size."""
+
+    def setUp(self):
+        self.request = PlanRequest(**{**copy.deepcopy(BASE), 'stone_fixings_per_piece': 4, 'stone_fixing_type': 'U_channel'})
+        self.result = plan(self.request)
+
+    def fixings(self, specs=None):
+        wb = workbook(schedule_from_plan(self.request, self.result, fixing_specs=specs))
+        self.assertEqual(rows(wb['Fixings'], first=3)[0][3], 'Size / spec')
+        return {r[0]: r for r in rows(wb['Fixings'])}, rows(wb['RFIs'])
+
+    def test_missing_specs_are_rfi(self):
+        f, rfis = self.fixings()
+        for item in ('Stone fixing: U_channel', 'U-Channel pieces', 'Large brackets 100x100',
+                     'Small reverse brackets 50x100', 'Fischer anchors + epoxy injection'):
+            self.assertEqual(f[item][3], RFI, item)
+        self.assertEqual(f['U-Channel pieces'][1], 3)  # quantities stay in column 2
+        msg = [r for r in rfis if r[1] == 'fixing_specs'][0][2]
+        self.assertIn('anchors', msg)
+
+    def test_given_specs_are_written(self):
+        specs = FixingSpecs(anchor='Fischer FIS V M10 x 130', u_channel='Al U 40x40x3',
+                            large_bracket='SS 100x100x5', small_bracket='SS 50x100x4', stone_fixing='M6 SS bolt')
+        f, rfis = self.fixings(specs)
+        self.assertEqual(f['Fischer anchors + epoxy injection'][3], 'Fischer FIS V M10 x 130')
+        self.assertEqual(f['U-Channel pieces'][3], 'Al U 40x40x3')
+        self.assertEqual(f['Stone fixing: U_channel'][3], 'M6 SS bolt')
+        self.assertNotIn('fixing_specs', [r[1] for r in rfis])
+
+    def test_partial_specs_name_only_what_is_missing(self):
+        f, rfis = self.fixings(FixingSpecs(anchor='Fischer FIS V M10 x 130'))
+        msg = [r for r in rfis if r[1] == 'fixing_specs'][0][2]
+        self.assertNotIn('anchors', msg)
+        self.assertIn('large brackets', msg)
+
+    def test_gres_fixings_spec_is_rfi(self):
+        wb = workbook(schedule_from_gres(gres_package(), project='Villa', revision='R1'))
+        self.assertEqual(rows(wb['Fixings'])[0][3], RFI)
+
+    def test_spec_is_not_free_text_without_limits(self):
+        from pydantic import ValidationError
+        with self.assertRaises(ValidationError):
+            FixingSpecs(anchor='x' * 81)
+        with self.assertRaises(ValidationError):
+            FixingSpecs(rivet='M4')
+
+
 CUTS = {'pieces': [{'id': f'CH-{i}', 'profile': 'U-channel', 'length_mm': L}
                    for i, L in enumerate([2350, 2350, 1600, 1100, 640], 1)],
         'stock': [{'profile': 'U-channel', 'lengths_mm': [3000, 6000]}], 'kerf_mm': 3}
@@ -238,6 +349,10 @@ class ExportRouteTests(unittest.TestCase):
                             for k in table(load_workbook(io.BytesIO(cut.content))['Fixings'])))
         bad = client.post('/api/cladding/export-xlsx', json={'plan': BASE, 'profile_cutting': {**CUTS, 'kerf_mm': -1}})
         self.assertEqual(bad.status_code, 422)
+        spec = client.post('/api/cladding/export-xlsx', json={'plan': BASE, 'fixing_specs': {'anchor': 'M10 x 130'}})
+        self.assertEqual(spec.status_code, 200, spec.text)
+        f = {r[0]: r for r in rows(load_workbook(io.BytesIO(spec.content))['Fixings'])}
+        self.assertEqual(f['Fischer anchors + epoxy injection'][3], 'M10 x 130')
 
     def test_gres_generation_writes_schedules_next_to_dxf(self):
         reviewer = testing_support.logged_in_client(self.env, 'reviewer')
