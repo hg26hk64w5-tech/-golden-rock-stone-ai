@@ -24,3 +24,17 @@ Like HS toolbox's back-bolt holes per stone and HiCAD's drilling coordinates per
   failing stone keeps no holes and gets an RFI.
 - Coordinates: mm from the stone's lower-left corner seen from the front; `x_back_view_mm` is the
   same hole seen from the back (stone face down on a CNC bed).
+
+## 2. Clean DXF per stone part for CNC / CAM (`cnc_dxf.py`)
+Like the plain outline + holes that EasySTONE and Alphacam import. No CAM, no toolpaths.
+- `POST /api/fabrication/cnc-dxf.zip` with `{"plan", "holes", "view"}`; `view` has no default:
+  `back` = stone face down on the bed (x mirrored), `front` = face up. Which one the factory's
+  CNC uses is still to be confirmed with the factory.
+- One DXF per part (mark + identical holes; a mark whose stones have different holes becomes
+  `ST-xx-V2` ...), R2000, millimetres, fixed layers: `GR_CNC_OUTLINE`,
+  `GR_CNC_DRILL_BACK_D<dia>_Z<depth>`, `GR_CNC_EDGE_PIN_<TOP|BOTTOM>_D<dia>_Z<depth>_B<from back>`,
+  `GR_REF_TEXT` (notes, not machined). Plus `index.csv` and `README.txt` (layers, open RFIs).
+- Parts whose holes are withheld are exported as outline only and named `_NO-HOLES-RFI`.
+- Edge work (chamfers, rebates, grooves) is not in the wall plan and is not drawn.
+- Not verified: import into EasySTONE or Alphacam themselves (no licence here). Checked with
+  ezdxf: read back, layer names, coordinates, `audit()` with no errors.
