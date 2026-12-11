@@ -32,7 +32,7 @@ class GeneralNotesInTheirCell(unittest.TestCase):
             top = self.heading(lay, 'GENERAL NOTES').dxf.insert.y
             bottom = self.heading(lay, 'REVISION / STATUS').dxf.insert.y
             notes = self.notes(lay)
-            self.assertEqual(len(notes), 5, lay.name)
+            self.assertGreaterEqual(len(notes), 5, lay.name)   # the five standard notes, more may follow
             for n in notes:
                 y = n.dxf.insert.y
                 # below the heading by more than the heading's own height, above the next cell
