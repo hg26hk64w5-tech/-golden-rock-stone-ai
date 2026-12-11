@@ -1,10 +1,11 @@
 from fastapi import FastAPI, UploadFile, File, HTTPException, Request
-from fastapi.responses import HTMLResponse, FileResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, FileResponse, PlainTextResponse, Response
 from starlette.concurrency import run_in_threadpool
 import tempfile, shutil, os, json, zipfile, io
 import re
 from analyzer import analyze_pdf, merge_project_register, PdfReadError
 from cladding import PlanRequest, plan, SYSTEMS, WORKFLOW, FABRICATION_FIELDS
+from fabrication_schedule import ScheduleExportRequest, XLSX_MEDIA_TYPE, schedule_from_plan, workbook_bytes
 
 from gres_routes import router as gres_router
 import auth
@@ -249,6 +250,14 @@ def export_dxf(request: PlanRequest, http: Request):
     _remember_plan_request(http, request)
     result = plan(request)
     return PlainTextResponse(to_dxf(result['drawing_package']), media_type='application/dxf', headers={'Content-Disposition':'attachment; filename=golden-rock-review-details.dxf'})
+
+@app.post('/api/cladding/export-xlsx')
+def export_xlsx(request: ScheduleExportRequest, http: Request):
+    """Excel schedules (stones by mark, fixings, slabs to order) for one plan, PRELIMINARY -
+    NOT FOR ORDERING. Same plan input as the DXF export, wrapped as {"plan": {...}}."""
+    _remember_plan_request(http, request.plan)
+    data = workbook_bytes(schedule_from_plan(request.plan, plan(request.plan)))
+    return Response(data, media_type=XLSX_MEDIA_TYPE, headers={'Content-Disposition': 'attachment; filename=golden-rock-schedules-PRELIMINARY.xlsx'})
 
 @app.get('/app.js')
 def javascript():
