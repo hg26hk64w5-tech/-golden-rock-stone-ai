@@ -10,6 +10,7 @@ from cladding import PlanRequest, plan
 from fabrication_schedule import (BANNER, PLANNER_EDGE, RFI, SHEETS, assign_marks, schedule_from_gres, schedule_from_plan,
                                   workbook_bytes)
 from cut_tickets import FINISH_RFI, NO_DETAIL  # gres_engine/ (put on sys.path by fabrication_schedule)
+from profile_cutting import ProfileCuttingRequest
 
 # A complete U-channel wall (same as test_cladding.BASE): 3200 x 2100 on a 2500 x 1400 slab.
 BASE = {'system': 'U', 'u_channel_count': 3, 'width_mm': 3200, 'height_mm': 2100, 'dimensions_verified': True,
@@ -163,6 +164,43 @@ class GresScheduleTests(unittest.TestCase):
         self.assertIn('Surface finish is not in the input.', [r[1] for r in rows(ws)])
 
 
+CUTS = {'pieces': [{'id': f'CH-{i}', 'profile': 'U-channel', 'length_mm': L}
+                   for i, L in enumerate([2350, 2350, 1600, 1100, 640], 1)],
+        'stock': [{'profile': 'U-channel', 'lengths_mm': [3000, 6000]}], 'kerf_mm': 3}
+
+
+class ProfileCutsSheetTests(unittest.TestCase):
+    def setUp(self):
+        self.request = PlanRequest(**copy.deepcopy(BASE))
+        self.result = plan(self.request)
+
+    def test_cut_list_given_gives_bars_and_fixings_rows(self):
+        cuts = ProfileCuttingRequest(**CUTS)
+        wb = workbook(schedule_from_plan(self.request, self.result, profile_cuts=cuts))
+        ws = wb['Profile cuts']
+        self.assertIn(BANNER, ws['A1'].value)
+        bars = [r for r in rows(ws) if r[0] == 'U-channel' and isinstance(r[1], int) and isinstance(r[3], str)]
+        cut_ids = sorted(i for r in bars for i in r[3].split(', '))
+        self.assertEqual(cut_ids, [f'CH-{i}' for i in range(1, 6)])
+        bought = {r[0]: r for r in rows(wb['Fixings'])}
+        bar_rows = [k for k in bought if k.startswith('U-channel bars')]
+        self.assertTrue(bar_rows)
+        self.assertEqual(sum(bought[k][1] for k in bar_rows), len(bars))
+        # The planner's fixed 2.8 m rule is still not used for ordering.
+        self.assertEqual(bought['U-Channel length to order'][1], RFI)
+
+    def test_missing_stock_length_carries_an_rfi(self):
+        cuts = ProfileCuttingRequest(**{**CUTS, 'stock': []})
+        wb = workbook(schedule_from_plan(self.request, self.result, profile_cuts=cuts))
+        rfi_rows = [r for r in rows(wb['RFIs']) if r[3] == 'profile cutting']
+        self.assertEqual([r[1] for r in rfi_rows], ['stock_length:U-channel'])
+        self.assertIn(RFI, [r[1] for r in rows(wb['Profile cuts'])])
+
+    def test_no_cut_list_says_so(self):
+        wb = workbook(schedule_from_plan(self.request, self.result))
+        self.assertIn('No profile cut list', ' '.join(str(v) for r in rows(wb['Profile cuts']) for v in r if v))
+
+
 class PlanTicketTests(unittest.TestCase):
     def test_planner_tickets_never_invent_edge_work(self):
         request = PlanRequest(**copy.deepcopy(BASE))
@@ -194,6 +232,12 @@ class ExportRouteTests(unittest.TestCase):
         self.assertEqual(client.post('/api/cladding/export-xlsx', json={'plan': BASE, 'extra': 1}).status_code, 422)
         honed = client.post('/api/cladding/export-xlsx', json={'plan': BASE, 'surface_finish': 'HONED'})
         self.assertEqual(table(load_workbook(io.BytesIO(honed.content))['CT ST-01'])['Surface finish'], 'HONED')
+        cut = client.post('/api/cladding/export-xlsx', json={'plan': BASE, 'profile_cutting': CUTS})
+        self.assertEqual(cut.status_code, 200, cut.text)
+        self.assertTrue(any(str(k).startswith('U-channel bars')
+                            for k in table(load_workbook(io.BytesIO(cut.content))['Fixings'])))
+        bad = client.post('/api/cladding/export-xlsx', json={'plan': BASE, 'profile_cutting': {**CUTS, 'kerf_mm': -1}})
+        self.assertEqual(bad.status_code, 422)
 
     def test_gres_generation_writes_schedules_next_to_dxf(self):
         reviewer = testing_support.logged_in_client(self.env, 'reviewer')

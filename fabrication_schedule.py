@@ -1,6 +1,6 @@
 """Fabrication / ordering schedules as one Excel workbook (PRELIMINARY - NOT FOR ORDERING).
 
-Sheets: Summary, Stones by mark, Stone list, Fixings, Slabs to order, RFIs, then one cut ticket
+Sheets: Summary, Stones by mark, Stone list, Fixings, Slabs to order, Profile cuts, RFIs, then one cut ticket
 sheet per stone mark ("CT ST-01", ...: size, thickness, finish, quantity, work on each edge).
 
 Built only from data the wall planner (cladding.plan) or the GRES engine
@@ -19,6 +19,7 @@ from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 from cladding import PlanRequest
+from profile_cutting import ProfileCuttingRequest, plan_cuts
 
 _ENGINE_DIR = str(Path(__file__).resolve().parent / 'gres_engine')
 if _ENGINE_DIR not in sys.path:
@@ -28,7 +29,7 @@ from cut_tickets import EDGES, FINISH_RFI, tickets as gres_tickets  # noqa: E402
 BANNER = 'PRELIMINARY - NOT FOR ORDERING - site survey and approval pending'
 RFI = 'RFI'
 XLSX_MEDIA_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-SHEETS = ('Summary', 'Stones by mark', 'Stone list', 'Fixings', 'Slabs to order', 'RFIs')
+SHEETS = ('Summary', 'Stones by mark', 'Stone list', 'Fixings', 'Slabs to order', 'Profile cuts', 'RFIs')
 
 
 class ScheduleExportRequest(BaseModel):
@@ -37,6 +38,8 @@ class ScheduleExportRequest(BaseModel):
     plan: PlanRequest
     # Surface finish for the cut tickets (e.g. as written in the approved sample); never assumed.
     surface_finish: Optional[str] = Field(default=None, min_length=1, max_length=80)
+    # Profile pieces at their real lengths with the stock bar lengths and kerf; never assumed.
+    profile_cutting: Optional[ProfileCuttingRequest] = None
 
 
 # --- numbering --------------------------------------------------------------------------------
@@ -87,7 +90,25 @@ def _plan_tickets(marks: List[dict], finish: Optional[str]) -> List[dict]:
     return out
 
 
-def schedule_from_plan(request: PlanRequest, result: Dict[str, Any], finish: Optional[str] = None) -> Dict[str, Any]:
+def _profile_cuts(cuts: Optional[ProfileCuttingRequest], fixings: List[dict], rfis: List[dict]) -> Optional[dict]:
+    """Nest the given profile pieces onto stock bars; bars to buy go on the Fixings sheet."""
+    if cuts is None:
+        return None
+    result = plan_cuts(cuts)
+    for p in result['profiles']:
+        counts: Dict[float, int] = {}
+        for b in p['bars']:
+            counts[b['stock_mm']] = counts.get(b['stock_mm'], 0) + 1
+        for length, n in sorted(counts.items()):
+            fixings.append({'item': f"{p['profile']} bars {length:g} mm", 'quantity': n, 'unit': 'nr',
+                            'basis': 'Profile cuts sheet: cut list given with the request, nested on the stock lengths given.'})
+    for r in result['rfis']:
+        _rfi(rfis, r['field'], r['message'], 'profile cutting')
+    return result
+
+
+def schedule_from_plan(request: PlanRequest, result: Dict[str, Any], finish: Optional[str] = None,
+                       profile_cuts: Optional[ProfileCuttingRequest] = None) -> Dict[str, Any]:
     """Schedule from one wall-planner result (cladding.plan)."""
     rfis: List[dict] = []
     m = request.material
@@ -104,13 +125,14 @@ def schedule_from_plan(request: PlanRequest, result: Dict[str, Any], finish: Opt
                                 'from the approved details before cutting.')
     fixings = _plan_fixings(request, result, len(stones), rfis)
     slabs = _plan_slabs(result, rfis)
+    cuts = _profile_cuts(profile_cuts, fixings, rfis)
     for r in result['rfis']:
         rfis.append({'id': r['id'], 'field': r['field'], 'message': r['message'], 'source': 'wall planner'})
     if stones and not finish:
         _rfi(rfis, 'surface_finish', 'Give the stone surface finish for the cut tickets.')
     return dict(source='Wall planner (cladding plan)', project=request.zone, revision=None,
                 status=result['status'], stones=stones, marks=marks, fixings=fixings, slabs=slabs, rfis=rfis,
-                tickets=_plan_tickets(marks, finish))
+                tickets=_plan_tickets(marks, finish), profile_cuts=cuts)
 
 
 def _plan_fixings(request: PlanRequest, result: Dict[str, Any], stone_count: int, rfis: List[dict]) -> List[dict]:
@@ -274,6 +296,8 @@ def workbook_bytes(schedule: Dict[str, Any]) -> bytes:
         for s in sl['slabs']:
             ws.append([s['slab'], ', '.join(s['panel_ids'])])
 
+    _profile_sheet(wb, schedule.get('profile_cuts'))
+
     ws = _sheet(wb, 'RFIs', ['ID', 'Field', 'Question', 'Source'], [16, 34, 90, 18])
     for r in schedule['rfis']:
         ws.append([r['id'], r['field'], r['message'], r['source']])
@@ -309,3 +333,32 @@ def _ticket_sheet(wb, t: Dict[str, Any]) -> None:
     for item in t['open_items'] or ['none']:
         ws.append([None, item])
     ws.append([None, 'Edges are as seen on the stone face (elevation view). Sizes are face sizes.'])
+
+
+def _profile_sheet(wb, cuts: Optional[Dict[str, Any]]) -> None:
+    from openpyxl.styles import Font
+    ws = _sheet(wb, 'Profile cuts', ['Profile', 'Bar', 'Stock mm', 'Cuts (piece IDs)', 'Cut lengths mm',
+                                     'Net mm', 'Offcut mm'], [22, 8, 10, 40, 40, 10, 10])
+    if cuts is None:
+        ws.append(['No profile cut list was given with this export, so no bars are planned. Channel lengths '
+                   'come from the fixing layout; send them with the stock lengths and saw kerf.'])
+        return
+    for p in cuts['profiles']:
+        if not p['bars']:
+            ws.append([p['profile'], RFI, RFI, f"{p['pieces']} pieces, {p['net_mm']:g} mm net: stock length or kerf missing"])
+        for b in p['bars']:
+            ws.append([p['profile'], b['bar'], b['stock_mm'], ', '.join(c['id'] for c in b['cuts']),
+                       ' + '.join(f"{c['length_mm']:g}" for c in b['cuts']), b['net_mm'], b['offcut_mm']])
+        for u in p['unplaced']:
+            ws.append([p['profile'], RFI, None, u['id'], f"{u['length_mm']:g}", None, None])
+    ws.append([])
+    ws.append(['Profile', 'Bars', 'Minimum possible', 'Bought mm', 'Net mm', 'Waste mm', 'Waste %'])
+    for cell in ws[ws.max_row]:
+        cell.font = Font(bold=True)
+    for p in cuts['profiles']:
+        ws.append([p['profile']] + [RFI if p[k] is None else p[k] for k in
+                                    ('bar_count', 'bar_count_min', 'purchased_mm', 'net_mm', 'waste_mm', 'waste_pct')])
+    ws.append([])
+    ws.append([f"Saw kerf mm: {RFI if cuts['kerf_mm'] is None else format(cuts['kerf_mm'], 'g')}. One kerf between "
+               'cuts, factory ends taken as square. Longest piece first, then each bar moved to the shortest '
+               'stock length that holds it. Splices are never planned.'])
