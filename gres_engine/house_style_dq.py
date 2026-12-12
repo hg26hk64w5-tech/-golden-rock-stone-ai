@@ -165,9 +165,16 @@ def frame_and_strip(doc, lay, info: dict, title_lines: List[str], scale: str = '
             yy -= 3.2
     # company
     owner = f['LEGAL_OWNER']
-    h, lines = _fit_lines(owner, wid('company'), (S['company_h'], 5.0, 3.5, 2.5))
-    _centered(lay, lines, mid('company'), y1 - 3 - h, wid('company'), (h,))
     det = info.get('owner_details') or []
+    # largest height whose lines stay inside the cell: below its top edge, above the address lines
+    floor = y0 + 1.5 + 2.9 * (min(len(det), 5) - 1) + S['company_detail_h'] + 1 if det else y0 + 1
+    for ch in (S['company_h'], 5.0, 3.5, 2.5):
+        h, lines = _fit_lines(owner, wid('company'), (ch,))
+        span = h * 1.6 * (len(lines) - 1)
+        top_mid = y1 - 3 - h + span / 2
+        if top_mid + h / 2 <= y1 - 0.5 and top_mid - span - h / 2 >= floor:
+            break
+    _centered(lay, lines, mid('company'), y1 - 3 - h, wid('company'), (h,))
     yy = y0 + 1.5 + 2.9 * (min(len(det), 5) - 1)
     for d in det[:5]:
         _text(lay, d if _fits(d, 1.8, wid('company')) else d[:int(wid('company') / 1.89) - 3] + '...', (C['company'][0] + 2, yy), S['company_detail_h'], style='DQ-CO')
