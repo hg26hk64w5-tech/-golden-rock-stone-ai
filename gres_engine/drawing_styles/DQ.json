@@ -142,6 +142,9 @@
     "CT": [
       "Wall Finish",
       "Cut Ticket"
+    ],
+    "CP": [
+      "Coping Layout"
     ]
   },
   "order": [
