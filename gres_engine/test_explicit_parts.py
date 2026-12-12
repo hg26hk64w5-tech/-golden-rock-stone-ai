@@ -99,7 +99,8 @@ class Engine(unittest.TestCase):
         self.assertFalse(r['release_ready'])
         self.assertIn('LEVELS_NOT_PROVIDED', r['blockers'])
         self.assertNotIn('SUBSTRATE_NOT_CONFIRMED', r['blockers'])
-        self.assertEqual(r['deferred_rfis'], [])
+        # SAMPLE_DQ states no stone density: weights stay an open question (test_stone_weight.py)
+        self.assertEqual([x['id'] for x in r['deferred_rfis']], ['RFI-EWMB-01-DENSITY'])
 
     def test_substrate_and_anchor_rule_on_notes(self):
         t = [x.dxf.text for x in self.doc.layouts.get('NT-01').query('TEXT')]
@@ -113,7 +114,7 @@ class Engine(unittest.TestCase):
         r = generate(raw, lookup(raw), tempfile.mkdtemp())
         self.assertEqual(r['status'], 'CAD_GENERATED')
         self.assertIn('SUBSTRATE_NOT_CONFIRMED', r['blockers'])
-        self.assertEqual(sorted(x['id'] for x in r['deferred_rfis']), ['RFI-WP1-SUBSTRATE', 'RFI-WP2-SUBSTRATE'])
+        self.assertEqual(sorted(x['id'] for x in r['deferred_rfis']), ['RFI-EWMB-01-DENSITY', 'RFI-WP1-SUBSTRATE', 'RFI-WP2-SUBSTRATE'])
 
     def test_exactly_the_given_panels(self):
         self.assertEqual(self.r['geometry_qa']['explicit_walls'], ['WP1', 'WP2'])
