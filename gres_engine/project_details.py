@@ -184,9 +184,10 @@ def annotate_numbering(doc,package):
             m.add_text(mark[t.dxf.text],height=h*.9,dxfattribs={'layer':'GR-PANEL-MARK','insert':(p.x,p.y-h*1.6)})
     if package.get('sheet_info',{}).get('style')=='DQ' and package.get('parts_schedule'):return  # DQ: SN from parts_schedule
     rows=package['stone_types'];per=22
-    from drafting_standards import fmt_length
+    from drafting_standards import fmt_length, load
+    unit=load()['dimensioning']['units'].lower()   # the drawing's dimension unit (mm; DQ style: cm)
     weights=all(r.get('panel_weight_kg') is not None for r in rows) and bool(rows)
-    cols=[('MARK',0),('MATERIAL',28),('T mm',58),('W x H cm',78),('EDGE WORK',125),('QTY',255),('AREA m2',275)]
+    cols=[('MARK',0),('MATERIAL',28),('T mm',58),(f'W x H {unit}',78),('EDGE WORK',125),('QTY',255),('AREA m2',275)]
     cols+=[('WT kg',305),('STATUS',335)] if weights else [('STATUS',305)]
     for page,start in enumerate(range(0,max(len(rows),1),per),1):
         lay=doc.layouts.new(f'SN-{page:02d}');lay.page_setup(size=(420,297),margins=(10,10,10,10))
@@ -742,7 +743,7 @@ def _dim(space,p1,p2,base,angle=0,k=None):
         dim=space.add_linear_dim(base=tuple(base),p1=p1,p2=p2,angle=angle,
             override={'dimtxt':h,'dimasz':d['terminator_size_mm']*_N,'dimexo':d['extension_gap_mm']*_N,
                       'dimexe':d['extension_beyond_mm']*_N,'dimdec':2,'dimzin':8,'dimtad':1,'dimblk':d['terminator'],
-                      'dimlfac':d['display_factor_from_mm'],'dimrnd':0.01,'dimdsep':ord('.')},  # model in mm, written in the drawing unit (cm)
+                      'dimlfac':d['display_factor_from_mm'],'dimrnd':0.01,'dimdsep':ord('.')},  # model in mm, written in the drawing unit (mm; DQ style: cm)
             dxfattribs={'layer':'GR-SECTION-DIM'})
         dim.render();ent=dim.dimension
         box=_dim_text_box(space,ent)
@@ -1890,7 +1891,8 @@ def annotate_package(doc, package):
         layer='GR-SECTION-RFI' if d['missing'] else 'GR-SECTION-LINK'
         m.add_line((px,py),(px+dx,py+dy),dxfattribs={'layer':layer})
         m.add_text(f"{d['sheet']}/{d['view']}",height=25,dxfattribs={'insert':(px+dx,py+dy),'layer':layer})
-    from drafting_standards import fmt_length
+    from drafting_standards import fmt_length, load
+    unit=load()['dimensioning']['units'].lower()
     _fixing_schedule_sheet(doc,package)
     _callouts_on_elevations(doc,package)
     # Referenced face panel list shares the exact panel IDs and dimensions drawn by the engine.
@@ -1898,7 +1900,7 @@ def annotate_package(doc, package):
         lay=doc.layouts.new(f'CL-{start//25+1:03d}');lay.page_setup(size=(420,297),margins=(10,10,10,10))
         _a3_title_block(lay,package,'FACE PANEL SCHEDULE','-')
         lay.add_text('FACE PANEL SCHEDULE - DRAFT / NOT FOR CUTTING',height=5,dxfattribs={'insert':(10,270),'layer':'GR-SECTION-RFI'})
-        lay.add_text('ID | WALL | WIDTH x HEIGHT cm | THICKNESS mm | QTY | AREA m2',height=3.5,dxfattribs={'insert':(10,261)})
+        lay.add_text(f'ID | WALL | WIDTH x HEIGHT {unit} | THICKNESS mm | QTY | AREA m2',height=3.5,dxfattribs={'insert':(10,261)})
         for n,row in enumerate(package['panels'][start:start+25]):
             # IDs/materials are available verbatim in JSON; bound long CAD labels to cell width.
             label=f"{row['panel_id']} | {row['wall_id']} | {fmt_length(row['width_mm'])} x {fmt_length(row['height_mm'])} | {row['thickness_mm']:g} | 1 | {row['area_m2']:.3f}"

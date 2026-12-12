@@ -200,6 +200,12 @@ def part_model(part: dict) -> dict:
 def redraw_dq(parts: List[dict], out_path: str, info: dict, fixing_parts: List[dict] = None) -> dict:
     """Redraw the parts in the DQ house style (one PARTS LAYOUT sheet per part) and audit them.
     RFI parts are drawn too, with the RFI written on the sheet, so the gap is visible."""
+    import drafting_standards as ds
+    with ds.drawing_style('DQ'):   # DQ sheets: dimensions in cm
+        return _redraw_dq(parts, out_path, info, fixing_parts)
+
+
+def _redraw_dq(parts: List[dict], out_path: str, info: dict, fixing_parts: List[dict] = None) -> dict:
     import ezdxf
     import drafting_standards as ds
     import house_style_dq as dq

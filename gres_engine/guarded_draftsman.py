@@ -54,7 +54,9 @@ def _sheet_numbers(raw,pkg,detail_package,coordination):
 
 def generate(raw, approval_lookup, output_dir, language='en'):
     """Run the pipeline and attach the five-stage chain report (drafting_chain.py) to any result."""
-    result=_generate(raw, approval_lookup, output_dir, language)
+    from drafting_standards import drawing_style
+    with drawing_style(raw.get('drawing_style')):  # DQ: dimensions in cm; every other project: mm
+        result=_generate(raw, approval_lookup, output_dir, language)
     from drafting_chain import build_chain
     result['chain']=build_chain(result, language)
     return result

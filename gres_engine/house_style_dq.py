@@ -21,6 +21,12 @@ from typing import Dict, List
 STYLE_DIR = Path(__file__).with_name('drawing_styles')
 
 
+def DQ_RULES() -> dict:
+    """The drafting rules of this style (drafting_standards, styles.DQ: dimensions in cm)."""
+    from drafting_standards import load
+    return load(style='DQ')
+
+
 @lru_cache(maxsize=4)
 def load_style(name: str = 'DQ') -> dict:
     with open(STYLE_DIR / f'{name}.json', encoding='utf-8') as f:
@@ -552,7 +558,7 @@ def schedule_sheets(doc, sched, per_page=26):
     for page, start in enumerate(range(0, max(len(rows), 1), per_page), 1):
         lay = new_sheet(doc, f'SN-{page:02d}')
         _text(lay, 'STONE SCHEDULE - DRAFT FROM REFERENCE - NOT FOR ORDERING', (ax0 + 4, ay1 - 8), 5.0, 'GR-TITLE')
-        body = [[r['mark'], r['kind'], f"{fmt_length(r['w_mm'])} x {fmt_length(r['h_mm'])}", r['returns'], r['qty'], f"{r['area_m2']:.2f}",
+        body = [[r['mark'], r['kind'], f"{fmt_length(r['w_mm'], DQ_RULES())} x {fmt_length(r['h_mm'], DQ_RULES())}", r['returns'], r['qty'], f"{r['area_m2']:.2f}",
                  ', '.join(f'{k.replace("PART ", "P")}:{n}' for k, n in r['parts'].items()), r['check'] or '-'] for r in rows[start:start + per_page]]
         y = _table(lay, cols, body, ax0 + 4, ay1 - 16)
         if start + per_page >= len(rows):
@@ -594,7 +600,7 @@ def notes_sheet(doc, package):
     holds = sorted({h for d in package['details'] for h in d.get('holds', [])})
     subs = sorted({w.get('substrate') for w in package.get('walls_raw', []) if w.get('substrate')})
     site = ([f'SUBSTRATE: {" / ".join(subs)}.'] if subs else []) + ([package['anchor_rule']] if package.get('anchor_rule') else [])
-    lines = general_notes() + method_notes() + site + ([f'HOLD: {h.replace("_", " ")}' for h in holds])
+    lines = general_notes(DQ_RULES()) + method_notes() + site + ([f'HOLD: {h.replace("_", " ")}' for h in holds])
     y = ay1 - 18
     for i, l in enumerate(lines, 1):
         h, parts = _fit_lines(f'{i:02d}. {l}', ax1 - ax0 - 10, (2.5, 1.8))

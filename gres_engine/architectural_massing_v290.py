@@ -146,7 +146,7 @@ def _datums(edges,lo,hi,tol=25.0):
 
 
 def _chain(sp,datums,sc,origin,fixed,off,vertical=False,h=1.8,texts=None):
-    """Chain dimension through every datum (sheet mm). Values in the drawing unit (cm). A value
+    """Chain dimension through every datum (sheet mm). Values in the drawing unit (mm; DQ style: cm). A value
     that does not fit its segment goes up one text row, alternating, so values never collide."""
     from drafting_standards import fmt_length
     from ezdxf.enums import TextEntityAlignment
@@ -214,7 +214,7 @@ def _elevation_arch(sp,pkg,model,box,title):
     if len(shown)<len(visible[::step]):_txt(sp,'PANEL IDS: SEE MODEL SPACE AND STONE NUMBERING SHEETS (SN)',(x+4,y+6),1.8,'GR-NOTE')
     from drafting_standards import fmt_length
     x0,y0,x1,y1=_poly_bbox(poly); _dim_h(sp,ox+x0*sc,ox+x1*sc,oy+y0*sc,-12,fmt_length(x1-x0)); _dim_v(sp,ox+x0*sc,oy+y0*sc,oy+y1*sc,-14,fmt_length(y1-y0))
-    # every panel joint dimensioned (cm), as the fabrication / parts layout needs it
+    # every panel joint dimensioned (in the drawing unit), as the fabrication / parts layout needs it
     pp=[p['bbox_mm'] for p in pan['panels']]
     _chain(sp,_datums([e for a in pp for e in (a[0],a[2])],x0,x1),sc,ox,oy+y1*sc,7)
     _chain(sp,_datums([e for a in pp for e in (a[1],a[3])],y0,y1),sc,oy,ox+x0*sc,-7,vertical=True)

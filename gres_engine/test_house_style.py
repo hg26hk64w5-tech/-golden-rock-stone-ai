@@ -1,4 +1,4 @@
-"""Company house style: dimensions in cm, every panel joint dimensioned with the stone area,
+"""Company house style: dimensions in mm (drawing style DQ: cm), every panel joint dimensioned with the stone area,
 material legend, client / location / project no. in the title block, sheets numbered by group
 (1-1, 1-2 ...), approved fixing components as project data, the company on the title block per
 project. Uses the synthetic profile projects/SAMPLE_DQ.json (not a real project)."""
@@ -27,26 +27,40 @@ def texts(lay):
 
 
 class Units(unittest.TestCase):
-    def test_fmt_length_cm(self):
-        self.assertEqual([ds.fmt_length(x) for x in (25, 41, 2.5, 110, 995, 1050)], ['2.5', '4.1', '0.25', '11', '99.5', '105'])
+    def test_fmt_length_cm_for_dq(self):
+        dq = ds.load(style='DQ')
+        self.assertEqual([ds.fmt_length(x, dq) for x in (25, 41, 2.5, 110, 995, 1050)], ['2.5', '4.1', '0.25', '11', '99.5', '105'])
 
-    def test_detail_dimensions_read_cm_of_the_measured_length(self):
-        r, doc = build(corner_fixture(insulation=50))
+    def test_fmt_length_mm_for_every_other_project(self):
+        self.assertEqual([ds.fmt_length(x) for x in (25, 41, 2.5, 110, 995, 1050)], ['25', '41', '2.5', '110', '995', '1050'])
+
+    def detail_dimensions(self, raw, rules):
+        r, doc = build(raw)
         seen = set()
         for d in r['detail_package']['details']:
             if d['missing']:
                 continue
             for dim in doc.blocks[d['id']].query('DIMENSION'):
                 shown = [m.text for m in doc.blocks[dim.dxf.geometry].query('MTEXT')]
-                self.assertEqual(shown, [ds.fmt_length(dim.get_measurement())])
+                self.assertEqual(shown, [ds.fmt_length(dim.get_measurement(), rules)])
                 seen.add(shown[0])
-        self.assertIn('2.5', seen)   # 25 mm stone (was printed "2" before the rounding fix)
-        self.assertIn('11', seen)    # 110 mm cavity
+        return seen
+
+    def test_detail_dimensions_read_mm_of_the_measured_length(self):
+        seen = self.detail_dimensions(corner_fixture(insulation=50), ds.load(style=None))
+        self.assertIn('25', seen)    # 25 mm stone
+        self.assertIn('110', seen)   # 110 mm cavity
+
+    def test_dq_detail_dimensions_read_cm_of_the_measured_length(self):
+        seen = self.detail_dimensions(apply_profile(base_fixture(), SAMPLE), ds.load(style='DQ'))
+        self.assertTrue(seen)        # every detail dimension reads the cm value of its measured length
 
     def test_unit_note_on_sheets(self):
         r, doc = build(base_fixture())
-        self.assertTrue(any('ALL DIMENSIONS IN CM' in t for t in texts(doc.layouts.get('SD-02'))))
-        self.assertIn('W x H cm', texts(doc.layouts.get('SN-01')))
+        sd = texts(doc.layouts.get('SD-02'))
+        self.assertTrue(any('ALL DIMENSIONS IN MILLIMETRES' in t for t in sd))
+        self.assertFalse(any('IN CM' in t for t in sd))
+        self.assertIn('W x H mm', texts(doc.layouts.get('SN-01')))
 
 
 class Elevations(unittest.TestCase):
@@ -60,8 +74,8 @@ class Elevations(unittest.TestCase):
         lay = self.doc.layouts.get('SD-02')
         values = [t.dxf.text for t in lay.query('TEXT[layer=="GR-DIMS"]')]
         horizontal = [float(t.dxf.text) for t in lay.query('TEXT[layer=="GR-DIMS"]') if round(t.dxf.rotation) % 360 == 0]
-        overall_w = 420.0  # base fixture wall A: 4200 mm
-        self.assertIn('420', values)
+        overall_w = 4200.0  # base fixture wall A: 4200 mm, written in mm (not a DQ project)
+        self.assertIn('4200', values)
         chain = [v for v in horizontal if v != overall_w]
         self.assertAlmostEqual(sum(chain) / 2, overall_w)  # two elevations on the sheet, same width
         self.assertGreater(len(chain), 4)

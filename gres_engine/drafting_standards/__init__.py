@@ -14,6 +14,8 @@ from __future__ import annotations
 import json
 import math
 import re
+from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import lru_cache
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional
@@ -44,6 +46,13 @@ def validate_standards(s: dict) -> List[str]:
     for name, lt in s['linetypes'].items():
         if not lt['pattern_mm'] or lt['pattern_mm'][0] <= 0:
             errors.append(f'linetype {name}: pattern must start with a dash')
+    units = {'MM': (1, ('MILLIMETRES', ' MM ')), 'CM': (0.1, ('CENTIMETRES', ' CM '))}
+    for name, d in [('general', s['dimensioning'])] + [(k, dict(s['dimensioning'], **v.get('dimensioning', {})))
+                                                        for k, v in (s.get('styles') or {}).items()]:
+        u = units.get(d.get('units'))
+        note = f" {d.get('unit_note', '')} "
+        if u is None or d.get('display_factor_from_mm') != u[0] or not any(w in note for w in u[1]):
+            errors.append(f'dimension unit ({name}): units, display factor and unit note must agree')
     try:
         re.compile(s['document_naming']['pattern'])
     except re.error as e:
@@ -61,8 +70,40 @@ def _load_cached(path: str) -> dict:
     return s
 
 
-def load(path: Optional[str] = None) -> dict:
-    return _load_cached(str(path or STD_PATH))
+# The drawing style of the project being drawn (raw['drawing_style'], e.g. 'DQ'). A style's
+# section in standards.json overrides the general rules for that style only (DQ: dimensions
+# in cm); every other project keeps the general rules (dimensions in mm).
+_STYLE: ContextVar[Optional[str]] = ContextVar('drafting_style', default=None)
+_CURRENT = object()
+
+
+@contextmanager
+def drawing_style(style: Optional[str]):
+    """Use the rules of this drawing style for every load() inside the block."""
+    token = _STYLE.set(style or None)
+    try:
+        yield
+    finally:
+        _STYLE.reset(token)
+
+
+@lru_cache(maxsize=16)
+def _styled(path: str, style: Optional[str]) -> dict:
+    base = _load_cached(path)
+    over = (base.get('styles') or {}).get(style) if style else None
+    if not over:
+        return base
+    s = dict(base)
+    for k, v in over.items():
+        if k == 'description':
+            continue
+        s[k] = dict(base[k], **v) if isinstance(v, dict) and isinstance(base.get(k), dict) else v
+    return s
+
+
+def load(path: Optional[str] = None, style=_CURRENT) -> dict:
+    """The rules for a drawing style (default: the style set by drawing_style(), else general)."""
+    return _styled(str(path or STD_PATH), _STYLE.get() if style is _CURRENT else (style or None))
 
 
 # ---------------------------------------------------------------- small rules
@@ -146,13 +187,17 @@ def snap_text_height(h: float, s: Optional[dict] = None) -> float:
 def title_block_fields(info: dict, sheet_no: str, title: str, scale: str, s: Optional[dict] = None) -> List[tuple]:
     """ISO 7200 data fields (plus client, location, project no.) for one sheet. sheet_no is the
     layout name; the printed sheet number comes from info['sheet_numbers'] (e.g. 1-6).
-    Unknown values are shown as '-', never invented."""
+    Unknown values are shown as '-', never invented; the company (LEGAL_OWNER) is the
+    project's own, or the house name in standards.json when the project names none."""
     s = s or load()
     v = lambda k: (str(info.get(k)).strip() or '-') if info.get(k) not in (None, '') else '-'
+    owner = v('owner')
+    if owner == '-':   # the project names no company: the house name (standards.json title_block)
+        owner = s['sheets']['title_block'].get('default_owner') or '-'
     number = (info.get('sheet_numbers') or {}).get(sheet_no, sheet_no)
     pno, ref = info.get('project_no'), info.get('drawing_ref')
     dwg = f'{pno} / {number}' if pno else (f'{ref}-{sheet_no}' if ref else sheet_no)
-    return [('LEGAL_OWNER', v('owner')), ('PROJECT', v('project')), ('LOCATION', v('location')), ('CLIENT', v('client')),
+    return [('LEGAL_OWNER', owner), ('PROJECT', v('project')), ('LOCATION', v('location')), ('CLIENT', v('client')),
             ('PROJECT_NO', v('project_no')), ('TITLE', title or '-'), ('DRAWING_NUMBER', dwg), ('SHEET', number),
             ('REVISION', v('revision')), ('DATE_OF_ISSUE', v('date')), ('STATUS', v('status')), ('SCALE', scale or '-'),
             ('CREATED_BY', v('drawn_by')), ('CHECKED_BY', v('checked_by')), ('APPROVED_BY', v('approved_by')),
@@ -160,7 +205,8 @@ def title_block_fields(info: dict, sheet_no: str, title: str, scale: str, s: Opt
 
 
 def fmt_length(mm: float, s: Optional[dict] = None) -> str:
-    """A length (model mm) as written on the drawing, in the drawing's dimension unit (house rule: cm)."""
+    """A length (model mm) as written on the drawing, in the drawing's dimension unit
+    (general rule: mm; drawing style DQ: cm)."""
     s = s or load()
     if not isinstance(mm, (int, float)) or not math.isfinite(mm):
         raise ValueError('length must be a number in mm')

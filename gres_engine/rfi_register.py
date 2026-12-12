@@ -57,6 +57,12 @@ def build_items(parts: List[dict], fixing_parts: List[dict], sched: dict, extra:
 
 
 def draw(items: List[dict], info: dict, out_dxf: str, out_pdf: str = None) -> Dict[str, object]:
+    import drafting_standards as ds
+    with ds.drawing_style('DQ'):   # drawn on DQ sheets
+        return _draw(items, info, out_dxf, out_pdf)
+
+
+def _draw(items: List[dict], info: dict, out_dxf: str, out_pdf: str = None) -> Dict[str, object]:
     import ezdxf
     import drafting_standards as ds
     import house_style_dq as dq

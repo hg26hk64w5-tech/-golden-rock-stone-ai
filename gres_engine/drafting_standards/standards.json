@@ -329,13 +329,15 @@
         "APPROVED_BY",
         "DOCUMENT_TYPE"
       ],
-      "ref": "ISO 7200"
+      "ref": "ISO 7200",
+      "default_owner": "GOLDEN ROCK MARBLE",
+      "default_owner_source": "Owner decision (Dec 12, 2026): the company name when the project names no other."
     },
     "ref": "ISO 5457 / ISO 216"
   },
   "dimensioning": {
-    "units": "CM",
-    "unit_note": "ALL DIMENSIONS IN CM UNLESS NOTED; LEVELS IN M",
+    "units": "MM",
+    "unit_note": "ALL DIMENSIONS IN MILLIMETRES UNLESS NOTED; LEVELS IN METRES",
     "text_height_mm": 2.5,
     "text_position": "above the dimension line, readable from the bottom or the right of the sheet",
     "terminator": "ARCHTICK",
@@ -352,8 +354,8 @@
       "ONE TERMINATOR STYLE IN THE WHOLE DRAWING."
     ],
     "ref": "ISO 129-1",
-    "display_factor_from_mm": 0.1,
-    "unit_source": "Company practice (approved shop drawings): dimensions in cm, levels in m. Model geometry stays in mm."
+    "display_factor_from_mm": 1,
+    "unit_source": "ISO 129-1 default: dimensions in mm, levels in m. Model geometry in mm."
   },
   "levels": {
     "unit": "m",
@@ -416,9 +418,26 @@
     "ref": "ISO 19650 (UK annex / BS 1192 convention)"
   },
   "general_notes": [
-    "ALL DIMENSIONS IN CENTIMETRES UNLESS NOTED; LEVELS IN METRES; STONE THICKNESS IN MM.",
+    "ALL DIMENSIONS IN MILLIMETRES UNLESS NOTED; LEVELS IN METRES.",
     "DO NOT SCALE FROM THIS DRAWING; USE STATED DIMENSIONS ONLY.",
     "VERIFY ALL DIMENSIONS ON SITE BEFORE FABRICATION.",
     "READ WITH THE ARCHITECTURAL, STRUCTURAL AND SPECIFICATION DOCUMENTS."
-  ]
+  ],
+  "styles": {
+    "DQ": {
+      "description": "drawing_style DQ projects only: company practice from approved shop drawings (dimensions in cm, levels in m).",
+      "dimensioning": {
+        "units": "CM",
+        "unit_note": "ALL DIMENSIONS IN CM UNLESS NOTED; LEVELS IN M",
+        "display_factor_from_mm": 0.1,
+        "unit_source": "Company practice (approved shop drawings): dimensions in cm, levels in m. Model geometry stays in mm."
+      },
+      "general_notes": [
+        "ALL DIMENSIONS IN CENTIMETRES UNLESS NOTED; LEVELS IN METRES; STONE THICKNESS IN MM.",
+        "DO NOT SCALE FROM THIS DRAWING; USE STATED DIMENSIONS ONLY.",
+        "VERIFY ALL DIMENSIONS ON SITE BEFORE FABRICATION.",
+        "READ WITH THE ARCHITECTURAL, STRUCTURAL AND SPECIFICATION DOCUMENTS."
+      ]
+    }
+  }
 }
