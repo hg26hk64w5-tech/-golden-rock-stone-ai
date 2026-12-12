@@ -1641,7 +1641,7 @@ def draw_crown(block,d):
             block.add_lwpolyline(band,close=True,dxfattribs={'layer':'GR-SECTION-INSULATION'});_fill(block,band,'GR-SECTION-INSULATION',51)
     # verified dimensions only (text enlarged: this drawing is shrunk more on the sheet)
     k=2.0
-    _dim(block,(-Pt,0),(-Pt,H),(-Pt-60,0),90,k=k)
+    _dim(block,(-Pt,0),(-Pt,H),(-Pt-100,0),90,k=k)   # clear of the sloped-face dimension (mm figures are wider)
     _dim(block,(-Pt,H),(0,H),(0,H+E+50),k=k)
     _dim(block,(-Pb,0),(0,0),(0,-E-50),k=k)
     _dim(block,(0,H+E-20),(t,H+E-20),(0,H+E+50),k=k)

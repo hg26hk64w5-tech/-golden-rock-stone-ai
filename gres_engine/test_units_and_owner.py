@@ -122,6 +122,19 @@ class DQProject(unittest.TestCase):
     def test_dq_without_company_prints_the_house_name(self):
         self.assertIn('GOLDEN ROCK MARBLE', ' '.join(texts(self.doc2.layouts.get('PL-01'))))
 
+    def test_company_name_stays_inside_its_cell(self):
+        # GOLDEN ROCK MARBLE wraps to three lines at the largest height and printed over the
+        # strip's top edge; it now drops to the next height that fits the cell
+        import house_style_dq
+        st = house_style_dq.load_style()['strip']
+        for doc in (self.doc, self.doc2):
+            x0, x1 = st['cells']['company']
+            for t in doc.layouts.get('PL-01').query('TEXT'):
+                p = t.dxf.align_point if t.dxf.halign or t.dxf.valign else t.dxf.insert
+                if x0 < p.x < x1 and t.dxf.height > 2:
+                    self.assertLessEqual(p.y + t.dxf.height / 2, st['y1'], t.dxf.text)
+                    self.assertGreaterEqual(p.y - t.dxf.height / 2, st['y0'], t.dxf.text)
+
     def test_dq_notes_and_dimensions_in_cm(self):
         notes = ' '.join(texts(self.doc.layouts.get('NT-01')))
         self.assertIn('CENTIMETRES', notes)
