@@ -3,6 +3,11 @@ reference shop drawing. Same mark only for identical stones (course rule, video_
 STONE_NUMBERING_RULE): same size, same kind (face / TOP strip / return strip), same shape.
 Faces narrower than min_stone_mm in either direction are returns / joints of the neighbouring
 stone (edge work), counted but not scheduled as stones.
+
+Weight of a stone = its stone area (face + its returns, as scheduled) x thickness x density, in kg
+to 0.1. The density per part is the verified density of its wall (part['density_kg_m3'], see
+facade_rules._density); a part without one gets no weight (None) and is listed in weight_missing
+for an RFI. Thin pieces not assigned to a stone are not weighed.
 """
 from __future__ import annotations
 
@@ -77,9 +82,13 @@ def schedule(parts: List[dict], thickness_mm: float = None, min_stone_mm: float 
             # a stone is the same whichever way round it is drawn: W >= H for TOP / return strips
             W, H = (w, h) if kind(p) == 'FACE' else (max(w, h), min(w, h))
             stones.append(dict(id=p['id'], part=part['part'], kind=kind(p), shape=shape, w=W, h=H, area=_area_mm2(p), returns=0))
+    dens = {pt['part']: pt.get('density_kg_m3') for pt in parts}
+    for st in stones:
+        d = dens.get(st['part'])
+        st['kg'] = st['area'] / 1e6 * thickness_mm / 1000 * d if d and thickness_mm else None
     order = sorted(stones, key=lambda s: ({'FACE': 0, 'TOP': 1, 'RETURN': 2}[s['kind']], s['shape'], -s['w'] * s['h'], s['w'], s['h']))
     marked = assign_marks(order, ['kind', 'shape', 'w', 'h', 'returns'], 'ST')
-    rows = defaultdict(lambda: dict(qty=0, area_m2=0.0, parts=Counter()))
+    rows = defaultdict(lambda: dict(qty=0, area_m2=0.0, parts=Counter(), kgs=[]))
     for s in marked:
         r = rows[s['mark']]
         r.update(mark=s['mark'], kind=s['kind'], shape=s['shape'], w_mm=s['w'], h_mm=s['h'], returns=s['returns'],
@@ -87,17 +96,38 @@ def schedule(parts: List[dict], thickness_mm: float = None, min_stone_mm: float 
         r['qty'] += 1
         r['area_m2'] += s['area'] / 1e6
         r['parts'][s['part']] += 1
-    rows = [dict(r, area_m2=round(r['area_m2'], 3), parts=dict(r['parts'])) for r in rows.values()]
+        r['kgs'].append(s['kg'])
+    rows = [dict({k: v for k, v in r.items() if k != 'kgs'}, area_m2=round(r['area_m2'], 3), parts=dict(r['parts']), **_mark_weight(r['kgs']))
+            for r in rows.values()]
     rows.sort(key=lambda r: int(r['mark'].split('-')[1]))
     scheduled = sum(r['area_m2'] for r in rows)
     drawn = sum(_area_mm2(p) for part in parts for p in part.get('panels') or []) / 1e6
+    part_kg = {}
+    for pt in parts:
+        kgs = [st['kg'] for st in stones if st['part'] == pt['part']]
+        if kgs:
+            part_kg[pt['part']] = round(sum(kgs), 1) if None not in kgs else None
+    missing = [dict(part=pt['part'], material_code=pt.get('material_code')) for pt in parts if part_kg.get(pt['part'], 0) is None]
+    all_kg = [st['kg'] for st in stones]
     return dict(rows=rows, marks={s['id']: s['mark'] for s in marked}, stones=len(marked),
+                part_weight_kg=part_kg, total_weight_kg=round(sum(all_kg), 1) if all_kg and None not in all_kg else None,
+                weight_missing=missing, densities={k: v for k, v in dens.items() if v},
                 slivers=dict(slivers), scheduled_area_m2=round(scheduled, 3), drawn_area_m2=round(drawn, 3),
                 sliver_area_m2=round(drawn - scheduled, 3), thickness_mm=thickness_mm)
 
 
+def _mark_weight(kgs: list) -> dict:
+    """Weight of one stone of the mark (the heaviest if shaped stones of one mark differ) and the
+    mark total, to 0.1 kg; None for both when any stone of the mark has no weight."""
+    if not kgs or None in kgs:
+        return dict(weight_kg=None, total_weight_kg=None, weight_varies=False)
+    each = {round(k, 1) for k in kgs}
+    return dict(weight_kg=max(each), total_weight_kg=round(sum(kgs), 1), weight_varies=len(each) > 1)
+
+
 def quantities(parts: List[dict], fixing: Dict[str, dict], sched: dict) -> List[dict]:
-    """Per part: stated vs drawn area, stones, channel metres, clips; plus a TOTAL row."""
+    """Per part: stated vs drawn area, stones, channel metres, clips, stone weight (kg, None without
+    a verified density); plus a TOTAL row (weight None when any part has none)."""
     out = []
     per_part = Counter()
     for r in sched['rows']:
@@ -109,12 +139,13 @@ def quantities(parts: List[dict], fixing: Dict[str, dict], sched: dict) -> List[
         f = fixing.get(part['part'], {})
         out.append(dict(part=part['part'], sheet=part.get('sheet'), stated_m2=part.get('stated_area_m2'), drawn_m2=part.get('drawn_area_m2'),
                         difference_pct=part.get('difference_pct'), stones=per_part[part['part']], channel_m=f.get('channel_length_m'),
-                        clips=f.get('clips'), status=part.get('status')))
+                        clips=f.get('clips'), weight_kg=(sched.get('part_weight_kg') or {}).get(part['part']), status=part.get('status')))
     stated = [r['stated_m2'] for r in out if r['stated_m2'] is not None]
     total = dict(part='TOTAL', sheet='', stated_m2=round(sum(stated), 2) if stated else None,
                  drawn_m2=round(sum(r['drawn_m2'] or 0 for r in out), 3), difference_pct=None,
                  stones=sum(r['stones'] for r in out), channel_m=round(sum(r['channel_m'] or 0 for r in out), 2),
-                 clips=sum(r['clips'] or 0 for r in out), status='-')
+                 clips=sum(r['clips'] or 0 for r in out),
+                 weight_kg=round(sum(r['weight_kg'] for r in out), 1) if out and all(r['weight_kg'] is not None for r in out) else None, status='-')
     if total['stated_m2']:
         total['difference_pct'] = round((total['drawn_m2'] - total['stated_m2']) / total['stated_m2'] * 100, 2)
     return out + [total]

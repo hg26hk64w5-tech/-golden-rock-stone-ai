@@ -163,14 +163,18 @@ def _generate(raw, approval_lookup, output_dir, language='en'):
     facade_review=review(raw, detail_package)
     from site_survey import build_survey, annotate_survey
     site_survey=build_survey(raw, detail_package)
+    density_rfis=[]
     if dq:  # stones (each with its own returns), marks and quantities per wall / part
         from parts_schedule import schedule as stone_schedule, quantities as part_quantities, _area_mm2
         from fixing_layout import layout as fixing_rule
+        from facade_rules import _density as verified_density   # verified, sourced kg/m3 only
         rw={x['elevation']:x for x in raw['walls']}
         parts=[dict(part=rw[m['facade']['id']].get('name') or m['facade']['id'],sheet=rw[m['facade']['id']].get('source_sheet'),
                     panels=m['panelization']['panels'],stated_area_m2=rw[m['facade']['id']].get('stated_area_m2'),
                     drawn_area_m2=round(sum(_area_mm2(p) for p in m['panelization']['panels'])/1e6,3),
-                    status='EXPLICIT' if m['panelization'].get('explicit') else 'ENGINE') for m in sorted(pkg['facade_models'],key=lambda m:m['facade']['id'])]
+                    status='EXPLICIT' if m['panelization'].get('explicit') else 'ENGINE',
+                    material_code=rw[m['facade']['id']].get('material_code'),density_kg_m3=verified_density(rw[m['facade']['id']]))
+               for m in sorted(pkg['facade_models'],key=lambda m:m['facade']['id'])]
         for pt in parts:
             if pt['stated_area_m2']:
                 pt['difference_pct']=round((pt['drawn_area_m2']-pt['stated_area_m2'])/pt['stated_area_m2']*100,2)
@@ -181,13 +185,23 @@ def _generate(raw, approval_lookup, output_dir, language='en'):
                 f=fixing_rule(m['panelization']['panels']);fix[pt['part']]=dict(channel_length_m=f['channel_length_m'],clips=f['clips'])
         detail_package['parts_schedule']=stone_schedule(parts,w.stone_thickness_mm.value,max_panel_height_mm=w.max_panel_height_mm)
         detail_package['quantities']=part_quantities(parts,fix,detail_package['parts_schedule'])
+        # no verified density: weights withheld, one open question per material; the drawing goes on
+        by_code={}
+        for x in sorted(raw['walls'],key=lambda x:x['elevation']):
+            if verified_density(x) is None:by_code.setdefault(x.get('material_code'),[]).append(x['id'])
+        desc={m.get('code'):m.get('description') for m in raw.get('materials') or []}
+        density_rfis=[dict(id=f'RFI-{code}-DENSITY',affected=ids,
+            question=(f"Stone {code}{' ('+desc[code]+')' if desc.get(code) else ''}: please give the supplier's tested density "
+                      "in kg/m3 with the test report reference. Stone weights (per stone, per part) for handling and dead load "
+                      "are withheld until then; no typical value is used."))
+            for code,ids in by_code.items()]
     detail_package['view_transforms']=pkg.get('view_transforms',{})
     # Title-block data per project (the company on the drawing is the project's own);
     # anything not given prints as '-'. Sheets are numbered by group: 1-1, 1-2 ...
     sheet_info=dict(owner=raw.get('owner'),project=project.name,drawing_ref=project.drawing_prefix,
                     revision=project.revision,client=raw.get('client'),location=raw.get('location'),
                     project_no=raw.get('project_no'),style=raw.get('drawing_style'),owner_details=raw.get('owner_details'),**issue)
-    issue_blockers=(['LEVELS_NOT_PROVIDED'] if dq and no_levels else [])+(['SUBSTRATE_NOT_CONFIRMED'] if deferred else [])
+    issue_blockers=(['LEVELS_NOT_PROVIDED'] if dq and no_levels else [])+(['SUBSTRATE_NOT_CONFIRMED'] if deferred else [])+(['STONE_DENSITY_NOT_CONFIRMED'] if density_rfis else [])
     sheet_info['sheet_numbers']=_sheet_numbers(raw,pkg,detail_package,coordination)
     detail_package['sheet_info']=pkg['sheet_info']=sheet_info
     detail_package['sheet_numbers']=sheet_info['sheet_numbers']
@@ -249,7 +263,7 @@ def _generate(raw, approval_lookup, output_dir, language='en'):
         message=describe('CAD_GENERATED',language),interface_language=language,cad_language='en',
         engine_version='2.93',geometry_qa=geometry_qa,coordination=coordination,
         detail_package=detail_package,facade_review=facade_review,site_survey=site_survey,visual_check=visual_check,
-        deferred_rfis=[dict(id=r.id,question=r.question,affected=r.affected_objects) for r in deferred],
+        deferred_rfis=[dict(id=r.id,question=r.question,affected=r.affected_objects) for r in deferred]+density_rfis,
         method_audit=method_audit,drafting_audit=drafting_audit,engineer_review=engineer_review,
         dxf=str(target),audit_errors=len(audit.errors),audit_fixes=len(audit.fixes),
         layouts={l.name:len(l) for l in doc.layouts},

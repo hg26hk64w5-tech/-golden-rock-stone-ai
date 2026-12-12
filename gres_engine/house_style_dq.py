@@ -558,40 +558,68 @@ def schedule_sheets(doc, sched, per_page=26):
     from drafting_standards import fmt_length
     st = load_style()
     ax0, ay0, ax1, ay1 = st['drawing_area']
-    cols = [('MARK', 0, 22), ('KIND', 22, 22), ('W x H CM', 44, 40), ('RETURNS', 84, 22), ('QTY', 106, 16),
-            ('AREA M2', 122, 24), ('PARTS', 146, 120), ('CHECK', 266, 128)]
+    cols = [('MARK', 0, 22), ('KIND', 22, 22), ('W x H CM', 44, 36), ('RETURNS', 80, 22), ('QTY', 102, 16),
+            ('AREA M2', 118, 22), ('KG EACH', 140, 24), ('KG TOTAL', 164, 26), ('PARTS', 190, 76), ('CHECK', 266, 128)]
+    kg = lambda v, varies=False: '-' if v is None else f"{'<=' if varies else ''}{v:.1f}"
     rows = sched['rows']
     names = []
     for page, start in enumerate(range(0, max(len(rows), 1), per_page), 1):
         lay = new_sheet(doc, f'SN-{page:02d}')
         _text(lay, 'STONE SCHEDULE - DRAFT FROM REFERENCE - NOT FOR ORDERING', (ax0 + 4, ay1 - 8), 5.0, 'GR-TITLE')
         body = [[r['mark'], r['kind'], f"{fmt_length(r['w_mm'], DQ_RULES())} x {fmt_length(r['h_mm'], DQ_RULES())}", r['returns'], r['qty'], f"{r['area_m2']:.2f}",
-                 ', '.join(f'{k.replace("PART ", "P")}:{n}' for k, n in r['parts'].items()), r['check'] or '-'] for r in rows[start:start + per_page]]
+                 kg(r.get('weight_kg'), r.get('weight_varies')), kg(r.get('total_weight_kg')), ', '.join(f'{k.replace("PART ", "P")}:{n}' for k, n in r['parts'].items()), r['check'] or '-'] for r in rows[start:start + per_page]]
         y = _table(lay, cols, body, ax0 + 4, ay1 - 16)
         if start + per_page >= len(rows):
             _text(lay, f"TOTAL {sched['stones']} STONES, {sched['scheduled_area_m2']:.2f} M2 SCHEDULED OF {sched['drawn_area_m2']:.2f} M2 DRAWN "
                        f"({sched['sliver_area_m2']:.2f} M2 THIN PIECES NOT ASSIGNED TO A STONE)", (ax0 + 4, y - 8), 2.5, 'GR-TITLE')
             _text(lay, 'ONE MARK PER IDENTICAL STONE: SIZE, KIND (FACE / TOP / RETURN STRIP), SHAPE AND RETURN EDGES. THICKNESS PER PROJECT.', (ax0 + 4, y - 13), 1.8, 'GR-NOTE')
+            for i, n in enumerate(weight_notes(sched)):
+                _text(lay, n, (ax0 + 4, y - 18 - 5 * i), 1.8, _rfi_layer(doc) if 'RFI' in n else 'GR-NOTE')
         names.append(lay.name)
     return names
 
 
-def quantities_sheet(doc, qty_rows, name='QT-01'):
+def _rfi_layer(doc) -> str:
+    if 'GR-RFI' not in doc.layers:
+        doc.layers.add('GR-RFI')
+    return 'GR-RFI'
+
+
+def weight_notes(sched) -> List[str]:
+    """How the stone weights were found, or the RFI when a density is not given (never a typical value)."""
+    t = sched.get('thickness_mm')
+    dens = sched.get('densities') or {}
+    out = []
+    if dens and t:
+        vals = sorted({f'{v:g}' for v in dens.values()})
+        out.append(f"WEIGHT = STONE AREA (FACE + RETURNS) x THICKNESS {t:g} MM x DENSITY {' / '.join(vals)} KG/M3 (VERIFIED, SOURCE WITH THE PACKAGE DATA). "
+                   "THIN PIECES NOT ASSIGNED TO A STONE ARE NOT WEIGHED.")
+    if sched.get('weight_missing'):
+        codes = sorted({m.get('material_code') or '-' for m in sched['weight_missing']})
+        out.append('WEIGHT: RFI - STONE DENSITY NOT GIVEN')
+        out.append(f"SUPPLIER'S TESTED DENSITY (KG/M3) REQUIRED FOR {', '.join(codes)}: "
+                   f"{', '.join(m['part'] for m in sched['weight_missing'])}" if dens or len(sched['weight_missing']) < 6 else
+                   f"SUPPLIER'S TESTED DENSITY (KG/M3) REQUIRED FOR {', '.join(codes)}")
+    return out
+
+
+def quantities_sheet(doc, qty_rows, name='QT-01', sched=None):
     st = load_style()
     ax0, ay0, ax1, ay1 = st['drawing_area']
     lay = new_sheet(doc, name)
     _text(lay, 'QUANTITIES PER PART - DRAFT', (ax0 + 4, ay1 - 8), 5.0, 'GR-TITLE')
     cols = [('PART', 0, 26), ('SHEET', 26, 22), ('STATED M2', 48, 30), ('DRAWN M2', 78, 30), ('DIFF %', 108, 22),
-            ('STONES', 130, 22), ('U-CHANNEL M', 152, 32), ('CLIPS', 184, 22), ('STATUS', 206, 70)]
+            ('STONES', 130, 22), ('U-CHANNEL M', 152, 32), ('CLIPS', 184, 22), ('STONE KG', 206, 30), ('STATUS', 236, 70)]
     body = [[r['part'], r['sheet'] or '', r['stated_m2'] if r['stated_m2'] is not None else '-', f"{r['drawn_m2']:.2f}",
              '-' if r['difference_pct'] is None else f"{r['difference_pct']:+.2f}", r['stones'],
-             '-' if r['channel_m'] is None else f"{r['channel_m']:.2f}", r['clips'] if r['clips'] is not None else '-', r['status']] for r in qty_rows]
+             '-' if r['channel_m'] is None else f"{r['channel_m']:.2f}", r['clips'] if r['clips'] is not None else '-',
+             'RFI' if r.get('weight_kg') is None else f"{r['weight_kg']:.1f}", r['status']] for r in qty_rows]
     y = _table(lay, cols, body, ax0 + 4, ay1 - 16, row_h=8)
     notes = ['CHANNEL METRES AND CLIPS BY THE LEARNED FIXING RULE (drawing_styles/DQ_fixing.json); BRACKETS / ANCHORS TO THE WALL: DESIGN PENDING.',
              'DRAWN AREA FROM THE REFERENCE PANELS; A PART OUTSIDE 1 % OF ITS STATED AREA IS AN RFI.',
-             'ORDER NOTHING BEFORE THE SITE SURVEY AND APPROVAL.']
+             'ORDER NOTHING BEFORE THE SITE SURVEY AND APPROVAL.'] + (weight_notes(sched) if sched else [])
     for i, n in enumerate(notes):
-        _text(lay, n, (ax0 + 4, y - 8 - 5 * i), 1.8, 'GR-NOTE')
+        _text(lay, n, (ax0 + 4, y - 8 - 5 * i), 1.8, _rfi_layer(doc) if 'RFI' in n else 'GR-NOTE')
     return lay
 
 
@@ -641,7 +669,7 @@ def build_sheets(doc, pkg, package):
     notes_sheet(doc, package)
     if sched:   # stone schedule (stone = face + its returns) and quantities per wall / part
         schedule_sheets(doc, sched)
-        quantities_sheet(doc, package.get('quantities') or [])
+        quantities_sheet(doc, package.get('quantities') or [], sched=sched)
     package['view_transforms'] = pkg.get('view_transforms', {})
 
 
