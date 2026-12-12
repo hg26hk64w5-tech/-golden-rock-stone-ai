@@ -3,18 +3,33 @@ one wall per PART, elevation P<n>, its size and openings as drawn, its panels pa
 explicit verified panels with the drawing sheet as their source. Parts whose drawn area does not
 agree with their stated area (status RFI_REQUIRED) are left out and listed, never guessed.
 
-Only what the source shows is carried: no levels, no section data (cavity, channel sizes ...);
-the engine raises those as RFIs / blockers. Material, thickness and fixing system come from the
-project profile.
+Only what the source shows is carried: no levels and, unless given, no section data (cavity,
+channel sizes ...); the engine raises those as RFIs / blockers. Material, thickness and fixing
+system come from the project profile.
+
+Section data per part (optional): build_payload(..., sections={"PART 1": {...}}) keyed by the part
+name exactly as in parts_doc (not by elevation, not by a 'section' key inside the part). Each value
+may hold only the wall keys the engine already reads for details (SECTION_KEYS): installation
+(cavity / channel datums), details (wall_details entries: COPING, TYPICAL_HORIZONTAL_SECTION, ...),
+base, crown, typical_sections, edge_fixing, corners, junctions, fire_stops, movement_joints. They
+are copied onto that part's wall unchanged (installation keys merged beside the profile's fixing
+components) and validated by the engine: an unverified or missing datum stays as given and the
+detail becomes an RFI; nothing is filled in. A name not in parts_doc, an unknown key or a value
+that is not an object is a ValueError. Section data for a part left out (area RFI) is not used and
+its excluded entry says so (section_data_not_used).
 """
 from __future__ import annotations
 
+import copy
 import json
 import re
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 ROOT = Path(__file__).resolve().parent
+# wall keys the engine reads for section / wall details (project_details, wall_details)
+SECTION_KEYS = ('installation', 'details', 'base', 'crown', 'typical_sections', 'edge_fixing',
+                'corners', 'junctions', 'fire_stops', 'movement_joints')
 
 
 def _datum(value, source: str, unit: str = 'mm') -> dict:
@@ -28,13 +43,36 @@ def part_elevation(part: str) -> str:
     return f'P{int(m.group(1))}'
 
 
+def _check_sections(parts_doc: dict, sections: Optional[dict]) -> dict:
+    if sections is None:
+        return {}
+    if not isinstance(sections, dict):
+        raise ValueError('sections must map a part name to its section data')
+    names = {p['part'] for p in parts_doc['parts']}
+    for name, sec in sections.items():
+        if name not in names:
+            raise ValueError(f'sections: no part named {name!r} in the parts document')
+        if not isinstance(sec, dict):
+            raise ValueError(f'sections[{name!r}] must be an object')
+        unknown = sorted(set(sec) - set(SECTION_KEYS))
+        if unknown:
+            raise ValueError(f'sections[{name!r}]: unknown keys {unknown}; allowed {list(SECTION_KEYS)}')
+        if 'installation' in sec and not isinstance(sec['installation'], dict):
+            raise ValueError(f'sections[{name!r}].installation must be an object')
+    return sections
+
+
 def build_payload(parts_doc: dict, profile: dict, *, material_code: str, thickness_mm: float,
-                  fixing_system: str = 'U_CHANNEL', approval_id: str = 'DRAFT') -> Tuple[dict, List[dict]]:
-    """Returns (raw payload, excluded parts with the reason)."""
+                  fixing_system: str = 'U_CHANNEL', approval_id: str = 'DRAFT',
+                  sections: Optional[dict] = None) -> Tuple[dict, List[dict]]:
+    """Returns (raw payload, excluded parts with the reason). sections: see the module docstring."""
+    sections = _check_sections(parts_doc, sections)
     walls, excluded = [], []
     for part in parts_doc['parts']:
         if part.get('status') == 'RFI_REQUIRED':
             excluded.append(dict(part=part['part'], reason=f"drawn area differs from stated area by {part.get('difference_pct')} %"))
+            if part['part'] in sections:
+                excluded[-1]['section_data_not_used'] = True
             continue
         w, h = part['size_mm']
         elev = part_elevation(part['part'])
@@ -48,6 +86,7 @@ def build_payload(parts_doc: dict, profile: dict, *, material_code: str, thickne
                           stated_area_m2=part.get('stated_area_m2'), source_sheet=part.get('sheet'),
                           openings=openings, panels=dict(value=panels, verified=True, source=src),
                           dim_rows=part.get('dim_rows') or []))
+        walls[-1].update(copy.deepcopy(sections.get(part['part'], {})))   # as given, never completed
     # explicit walls keep their own panels; one common module (the widest stone drawn) for the adapter
     module = max((round(x['bbox_mm'][2] - x['bbox_mm'][0]) for w in walls for x in w['panels']['value']), default=None)
     for w in walls:
