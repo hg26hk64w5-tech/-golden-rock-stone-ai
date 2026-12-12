@@ -85,12 +85,12 @@ class WallSpec:
     preferred_panel_width_mm: Optional[float] = None
     fixing_system: Optional[str] = None
     substrate: Optional[str] = None
-    # Fabrication/setting-out allowances. Zero preserves prior nominal-geometry behavior
-    # exactly (no gap between panels, no perimeter margin); non-zero values are subtracted
-    # from each panel's nominal cell during panelization. Still project-verified inputs,
-    # not AI-detected defaults -- see project_io.py for the finite/non-negative check.
-    kerf_mm: float = 0.0
-    edge_trim_mm: float = 0.0
+    # Fabrication/setting-out allowances. Zero keeps nominal geometry (no gap between panels,
+    # no perimeter margin); non-zero values are subtracted from each panel's nominal cell during
+    # panelization. Project-verified inputs, never assumed: None means "not supplied" and
+    # validate_project() turns it into an RFI before anything is drawn.
+    kerf_mm: Optional[float] = None
+    edge_trim_mm: Optional[float] = None
 
 
 @dataclass

@@ -31,7 +31,7 @@ TEMPLATE = {
     'project_id': 'VILLA-12', 'name': 'Villa 12', 'revision': 'R1', 'confirm': True,
     'material_code': 'TRAV', 'stone_thickness_mm': 25, 'fixing_system': 'U_CHANNEL',
     'substrate': 'BLOCKWORK', 'preferred_panel_width_mm': 600, 'max_panel_height_mm': 700,
-    'kerf_mm': 3, 'edge_trim_mm': 10,
+    'kerf_mm': 3, 'edge_trim_mm': 10, 'ffl_level_m': 0,
     'installation': {'cavity_mm': 110, 'channel_width_mm': 41, 'channel_depth_mm': 41,
                      'channel_gauge_mm': 2.5, 'channel_clearance_mm': 35, 'insulation_mm': 50},
 }
@@ -85,6 +85,29 @@ class FromPicks(unittest.TestCase):
         r = self.c.post('/api/gres/picks/submission', json=t)
         self.assertEqual(r.status_code, 422)
         self.assertIn('cavity_mm', r.text)
+
+    def test_ffl_level_never_assumed(self):
+        # The wall bottoms used to be labelled FFL +-0.000 without anyone entering it.
+        pick_all(self.c)
+        t = {k: v for k, v in TEMPLATE.items() if k != 'ffl_level_m'}
+        r = self.c.post('/api/gres/picks/submission', json=t)
+        self.assertEqual(r.status_code, 422)
+        self.assertIn('ffl_level_m', r.text)
+        r = self.c.post('/api/gres/picks/submission', json={**TEMPLATE, 'ffl_level_m': 0.15})
+        self.assertEqual(r.status_code, 422)
+        self.assertIn('RFI', r.text)
+
+    def test_cutting_allowances_never_assumed(self):
+        pick_all(self.c)
+        for k in ('kerf_mm', 'edge_trim_mm'):
+            t = {key: v for key, v in TEMPLATE.items() if key != k}
+            r = self.c.post('/api/gres/picks/submission', json=t)
+            self.assertEqual(r.status_code, 422, k)
+            self.assertIn(k, r.text)
+        r = self.c.post('/api/gres/picks/submission', json={**TEMPLATE, 'kerf_mm': 0, 'edge_trim_mm': 0})
+        self.assertEqual(r.status_code, 200, r.text)
+        w = r.json()['submission']['walls'][0]
+        self.assertEqual((w['kerf_mm'], w['edge_trim_mm']), (0, 0))
 
     def test_api_model_accepts_corners_base_and_sources(self):
         from gres_models import GresProjectSubmission

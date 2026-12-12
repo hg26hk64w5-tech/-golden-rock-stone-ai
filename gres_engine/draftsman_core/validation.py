@@ -15,6 +15,8 @@ def validate_project(project):
     prefixes = set()
     def fail(message, oid):
         errors.append(RFI(f"RFI-INPUT-{len(errors)+1}", "INVALID_INPUT", message, [oid]))
+    def missing(message, oid):
+        errors.append(RFI(f"RFI-INPUT-{len(errors)+1}", "MISSING_INPUT", message, [oid]))
     if not project.walls:
         fail("At least one wall is required", project.id)
     for wall in project.walls:
@@ -36,9 +38,13 @@ def validate_project(project):
                 fail("Dimensions must be finite mm numbers; sizes must be positive", wall.id)
         if not finite_number(wall.max_panel_height_mm, True):
             fail("Invalid panel height limit", wall.id)
-        if not finite_number(wall.kerf_mm) or wall.kerf_mm < 0:
+        if wall.kerf_mm is None:
+            missing("Saw kerf (kerf_mm) is missing for this wall; enter the approved value (0 if none). It is never assumed.", wall.id)
+        elif not finite_number(wall.kerf_mm) or wall.kerf_mm < 0:
             fail("Invalid kerf allowance; must be a finite mm value, zero or positive", wall.id)
-        if not finite_number(wall.edge_trim_mm) or wall.edge_trim_mm < 0:
+        if wall.edge_trim_mm is None:
+            missing("Slab edge trim (edge_trim_mm) is missing for this wall; enter the approved value (0 if none). It is never assumed.", wall.id)
+        elif not finite_number(wall.edge_trim_mm) or wall.edge_trim_mm < 0:
             fail("Invalid edge trim allowance; must be a finite mm value, zero or positive", wall.id)
         pw = wall.preferred_panel_width_mm
         if pw is not None and not finite_number(pw, True):

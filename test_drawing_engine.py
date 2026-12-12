@@ -13,7 +13,8 @@ from main import app
 from cladding import PlanRequest, plan
 
 BASE={'system':'U','width_mm':4000,'height_mm':2800,'dimensions_verified':True,'rock_wool':True,
-      'material':{'name':'Travertine','slabs':[{'width_mm':2000,'height_mm':2000}],'kerf_mm':3,'edge_trim_mm':10},
+      'material':{'name':'Travertine','slabs':[{'width_mm':2000,'height_mm':2000}],'thickness_mm':20,'kerf_mm':3,'edge_trim_mm':10},
+      'connection':{'support_face_from_wall_mm':110},
       'wall_module':{'channel_edge_offset_mm':100},
       'survey':{'datum':'A','wall_offsets_mm':[0,5],'cavity_reference':'waterproofing_face'},
       'channel_layout':{'x_positions_mm':[],'base_y_mm':0,'large_bracket_levels_mm':[100,200,2600,2700],'small_bracket_levels_mm':[600,1100,1600,2100]}}
@@ -78,7 +79,7 @@ class DrawingTests(unittest.TestCase):
         r=self.run_case();self.assertFalse(r['fabrication_released']);self.assertEqual(r['status'],'RFI_REQUIRED')
 
 Z_BASE={'system':'Z','width_mm':4000,'height_mm':2800,'dimensions_verified':True,'rock_wool':True,
-        'material':{'name':'Travertine','slabs':[{'width_mm':2000,'height_mm':2000}],'kerf_mm':3,'edge_trim_mm':10},
+        'material':{'name':'Travertine','slabs':[{'width_mm':2000,'height_mm':2000}],'thickness_mm':20,'kerf_mm':3,'edge_trim_mm':10},
         'survey':{'datum':'A','wall_offsets_mm':[0,5],'cavity_mm':80,'cavity_reference':'waterproofing_face'},
         'connection':{'support_face_from_wall_mm':80},
         'stone_fixings_per_piece':4,'stone_fixing_type':'Z_bracket',
@@ -143,6 +144,20 @@ class BracketLayoutTests(unittest.TestCase):
         texts=[e['text'] for e in r['drawing_package']['entities'] if e.get('text') and 'CAVITY' in e['text']]
         self.assertEqual(len(texts),1)
         self.assertNotIn('110',texts[0])
+    def test_u_build_up_uses_supplied_support_face(self):
+        r=DrawingTests().run_case()
+        texts=[e['text'] for e in r['drawing_package']['entities'] if e.get('sheet')=='S03' and e.get('text')]
+        self.assertIn('WALL TO OUTER U-CHANNEL FACE = 110mm',texts)
+        self.assertTrue(any(t.startswith('110mm is measured wall face') for t in texts))
+    def test_u_build_up_withheld_without_support_face(self):
+        r=DrawingTests().run_case(connection={})
+        self.assertFalse(any(e.get('sheet')=='S03' for e in r['drawing_package']['entities']))
+        self.assertFalse(any('110' in e.get('text','') for e in r['drawing_package']['entities'] if 'FACE' in e.get('text','')))
+        self.assertIn('connection.support_face_from_wall_mm',[i['field'] for i in r['drawing_package']['rfis']])
+    def test_non_u_note_states_its_own_distance_not_110(self):
+        r=self.run_case()
+        notes=[e['text'] for e in r['drawing_package']['entities'] if 'is measured' in e.get('text','')]
+        self.assertEqual(len(notes),1);self.assertTrue(notes[0].startswith('80mm is measured'),notes[0])
     def test_u_channel_system_unaffected_by_bracket_feature(self):
         # Same BASE fixture used by the channel_layout tests above must be untouched.
         r=DrawingTests().run_case()

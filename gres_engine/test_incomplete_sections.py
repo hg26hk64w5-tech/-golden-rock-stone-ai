@@ -69,6 +69,7 @@ class IncompleteSectionTests(unittest.TestCase):
                         del termination["return_depth_mm"]
                     wall = dict(
                         id="WA", elevation="A", width=4000, stone_thickness_mm=25,
+                        kerf_mm=0, edge_trim_mm=0,
                         fixing_system="U_CHANNEL",
                         installation={
                             field: datum(value)

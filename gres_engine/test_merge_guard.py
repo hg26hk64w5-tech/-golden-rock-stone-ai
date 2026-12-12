@@ -10,6 +10,7 @@ def fixture():
         levels=[dict(name='FFL',value_m=0,y_mm=0,verified=True,source='synthetic fixture')],
         walls=[dict(id='W'+e,elevation=e,width=4200,height=3200,material_code='TRAV',
         stone_thickness_mm=20,fixing_system='U_CHANNEL',substrate='TEST ONLY',preferred_panel_width_mm=1050,
+        kerf_mm=0,edge_trim_mm=0,
         openings=[dict(id=e+'O1',kind='WINDOW',x=1200,y=800,width=1800,height=1400)]) for e in 'ABCD'])
 
 def lookup(raw):

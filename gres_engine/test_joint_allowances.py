@@ -12,6 +12,7 @@ is actually installed (e.g. this project's normal Windows venv). Run with:
 
     python -m unittest test_joint_allowances -v
 """
+import os
 import sys
 import types
 import tempfile
@@ -191,8 +192,21 @@ class CommonValueContractTests(unittest.TestCase):
                 else:
                     self.fail(f'expected either a real result or the ezdxf-stub boundary, got: {r}')
 
-    def test_default_zero_allowance_still_generates_as_before(self):
-        raw = fixture()  # no kerf_mm/edge_trim_mm keys at all -- exercises the 0.0 default
+    def test_missing_allowance_is_rfi_and_nothing_is_drawn(self):
+        # Kerf and edge trim are never assumed to be 0: leaving either out stops generation
+        # with an RFI that names the field, and no DXF is written.
+        for field in ('kerf_mm', 'edge_trim_mm'):
+            raw = fixture()
+            for wall in raw['walls']:
+                wall.pop(field)
+            with tempfile.TemporaryDirectory() as out:
+                r = generate(raw, lookup(raw), out)
+                self.assertEqual(r['status'], 'RFI_REQUIRED')
+                self.assertTrue(any(field in q for q in r['questions']), r['questions'])
+                self.assertEqual(os.listdir(out), [])
+
+    def test_explicit_zero_allowance_still_generates_as_before(self):
+        raw = fixture()  # kerf_mm=0 / edge_trim_mm=0 stated explicitly: same output as the old default
         with tempfile.TemporaryDirectory() as out:
             if _EZDXF_REAL:
                 r = generate(raw, lookup(raw), out)
@@ -204,6 +218,20 @@ class CommonValueContractTests(unittest.TestCase):
                     self.assertIn('EZDXF_STUB_REACHED', str(exc))
                 else:
                     self.fail(f'expected either a real result or the ezdxf-stub boundary, got: {r}')
+
+
+class MissingAllowanceValidationTests(unittest.TestCase):
+    def test_project_io_keeps_missing_allowances_missing(self):
+        from draftsman_core.project_io import project_from_approved_dict
+        from draftsman_core.validation import validate_project
+        raw = fixture()
+        for wall in raw['walls']:
+            wall.pop('kerf_mm'); wall.pop('edge_trim_mm')
+        project = project_from_approved_dict(raw, lookup(raw))
+        self.assertTrue(all(w.kerf_mm is None and w.edge_trim_mm is None for w in project.walls))
+        rfis = validate_project(project)
+        self.assertEqual({r.category for r in rfis}, {'MISSING_INPUT'})
+        self.assertEqual(len(rfis), 8)  # kerf + edge trim for each of the 4 walls
 
 
 if __name__ == '__main__':

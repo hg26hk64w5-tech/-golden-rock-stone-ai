@@ -35,7 +35,9 @@ def project_from_approved_dict(raw: Dict[str, Any], approval_lookup=None) -> Pro
         if not finite_number(item.get("max_panel_height_mm", 700), positive=True):
             raise ValueError("Panel height must be a positive finite JSON number")
         for allowance_field in ("kerf_mm", "edge_trim_mm"):
-            allowance_value = item.get(allowance_field, 0.0)
+            allowance_value = item.get(allowance_field)
+            if allowance_value is None:
+                continue  # never assumed; validate_project raises the RFI
             if not finite_number(allowance_value) or float(allowance_value) < 0:
                 raise ValueError(f"{allowance_field} must be a finite, non-negative JSON number")
         openings = [OpeningSpec(
@@ -59,7 +61,8 @@ def project_from_approved_dict(raw: Dict[str, Any], approval_lookup=None) -> Pro
             ),
             preferred_panel_width_mm=item.get("preferred_panel_width_mm"),
             fixing_system=item.get("fixing_system"), substrate=item.get("substrate"),
-            kerf_mm=float(item.get("kerf_mm", 0.0)), edge_trim_mm=float(item.get("edge_trim_mm", 0.0)),
+            kerf_mm=None if item.get("kerf_mm") is None else float(item["kerf_mm"]),
+            edge_trim_mm=None if item.get("edge_trim_mm") is None else float(item["edge_trim_mm"]),
         ))
     if not walls:
         raise ValueError("at least one wall is required")

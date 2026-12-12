@@ -22,7 +22,8 @@ class Slab(Strict):
 class MaterialSelection(Strict):
     name: str = Field(min_length=1)
     slabs: list[Slab] = Field(default_factory=list, max_length=100)
-    thickness_mm: float = Field(default=20, gt=0)
+    # Required: no assumed 20mm. Missing -> RFI 'material.thickness_mm' and no panels/drawing.
+    thickness_mm: float | None = Field(default=None, gt=0)
     min_panel_width_mm: float | None = Field(default=None, gt=0)
     max_panel_width_mm: float | None = Field(default=None, gt=0)
     kerf_mm: float | None = Field(default=None, ge=0)
@@ -125,10 +126,16 @@ def plan(p: PlanRequest):
         rfi('dimensions', 'Verified wall width and height are required.')
     if not p.material or not p.material.name.strip() or not p.material.slabs:
         rfi('material', 'Select material and available slab sizes before panelization.')
-    if p.material and p.material.thickness_mm != 20:
+    if p.material_type is not None and p.material_weight_kg_m2 is None:
+        rfi('material_weight_kg_m2', f'Enter the approved stone weight (kg/m²) for {p.material_type}; it is never assumed.')
+    if p.material and p.material.thickness_mm is None:
+        rfi('material.thickness_mm', 'Enter the stone thickness from the approved material/detail; it is never assumed.')
+    elif p.material and p.material.thickness_mm != 20:
         if not ((p.detail_profile == 'project_option2_25mm' and p.material.thickness_mm == 25) or (p.detail_profile == 'project_custom_30mm' and p.material.thickness_mm == 30)):
             rfi('material.thickness_mm', 'Stone thickness conflicts with the selected detail profile.')
     profile = {'external_standard_20mm': {'label':'External standard - 20mm stone','stone_thickness_mm':20,'horizontal_joint_mm':0,'vertical_joint_mm':0}, 'project_option2_25mm': {'label':'Project Option 2 - 25mm stone with grooves','stone_thickness_mm':25,'horizontal_joint_mm':5,'vertical_joint_mm':2}, 'project_custom_30mm': {'label':'Project-specific - 30mm stone','stone_thickness_mm':30,'horizontal_joint_mm':0,'vertical_joint_mm':0}}[p.detail_profile]
+    # Echo the profile thickness only once the stone thickness was actually supplied.
+    stone_t = profile['stone_thickness_mm'] if p.material is not None and p.material.thickness_mm is not None else None
     if p.detail_profile == 'project_option2_25mm':
         if p.material is None or p.material.thickness_mm != 25: rfi('detail_profile.material', 'Project Option 2 requires 25mm stone.')
         if p.horizontal_joint_mm != 5: rfi('horizontal_joint_mm', 'Project Option 2 requires 5mm horizontal joints.')
@@ -183,7 +190,7 @@ def plan(p: PlanRequest):
     m = p.material
     if m and (m.kerf_mm is None or m.edge_trim_mm is None):
         rfi('material.cutting_allowances', 'Confirm saw kerf and slab edge trim before cutting optimization.')
-    can_panelize = (p.environment == 'External' and p.element == 'Wall Cladding' and p.width_mm and p.height_mm and p.dimensions_verified and m and m.slabs and m.kerf_mm is not None and m.edge_trim_mm is not None)
+    can_panelize = (p.environment == 'External' and p.element == 'Wall Cladding' and p.width_mm and p.height_mm and p.dimensions_verified and m and m.slabs and m.thickness_mm is not None and m.kerf_mm is not None and m.edge_trim_mm is not None)
     if can_panelize:
         choices = []
         for index, slab in enumerate(m.slabs):
@@ -249,7 +256,7 @@ def plan(p: PlanRequest):
         u_channel_detail = {
             'status': 'PRELIMINARY — NOT FOR FABRICATION',
             'sheet_title': 'Separate U-Channel fixing detail',
-            'channel_section': {'profile': 'U-Channel SS316', 'size_mm': [41, 41, 41], 'length_m': 2.8, 'metal_thickness_mm':3, 'support_face_from_wall_mm': 110, 'stone_thickness_mm': profile['stone_thickness_mm']},
+            'channel_section': {'profile': 'U-Channel SS316', 'size_mm': [41, 41, 41], 'length_m': 2.8, 'metal_thickness_mm':3, 'support_face_from_wall_mm': connection['support_face_from_wall_mm'], 'stone_thickness_mm': stone_t},
             'insulation': {'type': 'Rock Wool', 'thickness_mm': 50, 'included_when_selected': p.rock_wool},
             'bracket_schedule': [
                 {'type': 'Large bracket', 'size_mm': [100,100], 'quantity_per_channel': 4, 'positions': '2 top + 2 bottom'},
@@ -270,8 +277,8 @@ def plan(p: PlanRequest):
         rfi('channel_layout', 'Explicit channel and bracket coordinates are required. Quarter-point placement is not an engineered layout.')
     status = 'RFI_REQUIRED' if rfis else 'REVIEW_REQUIRED'
     area = p.width_mm*p.height_mm/1e6 if p.width_mm and p.height_mm and p.dimensions_verified else None
-    detail_sheet = {'status':'PRELIMINARY — NOT FOR FABRICATION','profile':profile['label'],'sheet_title':'External cladding pattern drawings','detail_numbers':{name:i+1 for i,name in enumerate(p.detail_types)},'details':p.detail_types,'notes':['Do not scale; use written dimensions only.','All dimensions in millimetres; levels in metres.','Verify site dimensions before production.','Coordinate discrepancies between drawings, specification and BOQ with the designer.','Window side, wall corner, typical crown and roof balustrade crown require approved fixing and waterproofing details.','PRELIMINARY: Engineer to verify applicable Dubai Municipality and authority requirements. Compliance is not certified; not for fabrication.'],'profile_dimensions':{'stone_thickness_mm':profile['stone_thickness_mm'],'horizontal_joint_mm':p.horizontal_joint_mm if p.detail_profile == 'project_option2_25mm' else joint,'vertical_joint_mm':p.vertical_joint_mm,'parapet_groove_width_mm':p.parapet_groove_width_mm,'parapet_groove_depth_mm':p.parapet_groove_depth_mm,'corner_machine_cut_mm':p.corner_machine_cut_mm,'groove_width_mm':p.groove_width_mm,'groove_depth_mm':p.groove_depth_mm,'glue_mockup_required':p.detail_profile == 'project_option2_25mm'}}
-    rules = {'detail_profile':p.detail_profile,'stone_thickness_mm':profile['stone_thickness_mm'],'max_panel_height_mm':700,'minimum_panel_width_mm':m.min_panel_width_mm if m else None,'joint_mm':joint,'vertical_joint_mm':p.vertical_joint_mm,'corner':p.corner,'corner_intersection_projection_mm':110,'material_type':p.material_type,'material_weight_kg_m2':p.material_weight_kg_m2 if p.material_weight_kg_m2 is not None else (70 if p.material_type in ('Travertine','Limestone') else None),'waterproofing':{'type':'cementitious','product':p.waterproofing,'coats':2,'coat_thickness_mm':2,'total_mm':4},'rock_wool_mm':50 if p.rock_wool else 0,'engineering_notice':'PRELIMINARY: Engineer to verify applicable Dubai Municipality and authority requirements. Compliance is not certified; not for fabrication.'}
+    detail_sheet = {'status':'PRELIMINARY — NOT FOR FABRICATION','profile':profile['label'],'sheet_title':'External cladding pattern drawings','detail_numbers':{name:i+1 for i,name in enumerate(p.detail_types)},'details':p.detail_types,'notes':['Do not scale; use written dimensions only.','All dimensions in millimetres; levels in metres.','Verify site dimensions before production.','Coordinate discrepancies between drawings, specification and BOQ with the designer.','Window side, wall corner, typical crown and roof balustrade crown require approved fixing and waterproofing details.','PRELIMINARY: Engineer to verify applicable Dubai Municipality and authority requirements. Compliance is not certified; not for fabrication.'],'profile_dimensions':{'stone_thickness_mm':stone_t,'horizontal_joint_mm':p.horizontal_joint_mm if p.detail_profile == 'project_option2_25mm' else joint,'vertical_joint_mm':p.vertical_joint_mm,'parapet_groove_width_mm':p.parapet_groove_width_mm,'parapet_groove_depth_mm':p.parapet_groove_depth_mm,'corner_machine_cut_mm':p.corner_machine_cut_mm,'groove_width_mm':p.groove_width_mm,'groove_depth_mm':p.groove_depth_mm,'glue_mockup_required':p.detail_profile == 'project_option2_25mm'}}
+    rules = {'detail_profile':p.detail_profile,'stone_thickness_mm':stone_t,'max_panel_height_mm':700,'minimum_panel_width_mm':m.min_panel_width_mm if m else None,'joint_mm':joint,'vertical_joint_mm':p.vertical_joint_mm,'corner':p.corner,'corner_intersection_projection_mm':110,'material_type':p.material_type,'material_weight_kg_m2':p.material_weight_kg_m2,'waterproofing':{'type':'cementitious','product':p.waterproofing,'coats':2,'coat_thickness_mm':2,'total_mm':4},'rock_wool_mm':50 if p.rock_wool else 0,'engineering_notice':'PRELIMINARY: Engineer to verify applicable Dubai Municipality and authority requirements. Compliance is not certified; not for fabrication.'}
     if p.system == 'U':
         rules.update({'u_channels_per_stone_piece':2,'u_channel_length_m':2.8,'u_channel_length_per_stone_piece_m':5.6,'large_brackets_per_stone_piece':8,'small_reverse_brackets_per_stone_piece':8,'fischer_anchors_per_bracket':4,'fischer_anchors_per_stone_piece':64})
     rules['connection_geometry'] = connection

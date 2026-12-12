@@ -17,7 +17,7 @@ def gres_submission(project_id='AUTH-TEST', revision='R1'):
         "walls": [{
             "id": f"W{e}", "elevation": e, "width": 4200, "height": 3200, "material_code": "TRAV",
             "stone_thickness_mm": 25, "fixing_system": "U_CHANNEL", "substrate": "TEST ONLY",
-            "preferred_panel_width_mm": 1050,
+            "preferred_panel_width_mm": 1050, "kerf_mm": 0, "edge_trim_mm": 0,
             "openings": [{"id": f"{e}O1", "kind": "WINDOW", "x": 1200, "y": 800, "width": 1800,
                           "height": 1400, "termination": {}}],
             "installation": {},
