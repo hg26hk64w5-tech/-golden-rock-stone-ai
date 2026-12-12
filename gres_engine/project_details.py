@@ -1799,11 +1799,58 @@ def _draw_at_standard_scale(doc,d,cell_h=None):
             if need<=n or n in tried:
                 return block,n,bounds
             tried.add(n)
-            for dim in block.query('DIMENSION'):
-                if dim.dxf.hasattr('geometry') and dim.dxf.geometry in doc.blocks:doc.blocks.delete_block(dim.dxf.geometry,safe=False)
-            doc.blocks.delete_block(d['id'],safe=False);n=need
+            _drop_block(doc,block);n=need
     finally:
         _N=5
+
+
+def _drop_block(doc,block):
+    """Delete a drawn detail block and the geometry blocks of its dimensions."""
+    for dim in block.query('DIMENSION'):
+        if dim.dxf.hasattr('geometry') and dim.dxf.geometry in doc.blocks:doc.blocks.delete_block(dim.dxf.geometry,safe=False)
+    doc.blocks.delete_block(block.name,safe=False)
+
+
+def _dq_tall_band(bands):
+    """One band over the whole DQ detail area: from the bottom of the lowest band (clear of the
+    title strip) to the top of the highest one (under the sheet heading), same title / foot margins."""
+    y=min(bands['y']);top=max(bands['y'])+bands['h']
+    return y,top-y,top-y-(bands['h']-bands['cell_h'])
+
+
+def _dq_plan(doc,details,bands):
+    """DQ: draw each ready detail for a half-sheet band; one that has no standard detail scale
+    there is drawn again for a full-height band and gets a DT sheet of its own. Details that fit
+    share sheets two per sheet. Returns (sheets as lists of detail indexes, drawn, tall indexes)."""
+    from drafting_standards import scale_allowed
+    drawn,tall={},set()
+    for i,d in enumerate(details):
+        if d['missing']:continue
+        block,n,bounds=_draw_at_standard_scale(doc,d,bands['cell_h'])
+        if not scale_allowed(n,d.get('scale_view','DETAIL')):
+            _drop_block(doc,block);tall.add(i)
+            block,n,bounds=_draw_at_standard_scale(doc,d,_dq_tall_band(bands)[2])
+        drawn[i]=(block,n,bounds)
+    sheets,open_=[],None
+    for i in range(len(details)):
+        if i in tall:sheets.append([i]);continue
+        if open_ is not None and len(sheets[open_])<PER_SHEET:sheets[open_].append(i)
+        else:sheets.append([i]);open_=len(sheets)-1
+    return sheets,drawn,tall
+
+
+def _renumber_dt(numbers,names):
+    """Put the DT sheets actually drawn in the register where the DT sheets were, and number the
+    register again in its order (<group>-1, <group>-2 ...). Edits the dict in place: it is shared."""
+    if not numbers or sorted(n for n in numbers if n.startswith('DT-'))==sorted(names):return
+    group=next(iter(numbers.values())).rsplit('-',1)[0]
+    order=[];placed=False
+    for n in numbers:
+        if n.startswith('DT-'):
+            if not placed:order+=names;placed=True
+        else:order.append(n)
+    if not placed:order+=names
+    numbers.clear();numbers.update({n:f'{group}-{k}' for k,n in enumerate(order,1)})
 
 
 def annotate_package(doc, package):
@@ -1817,21 +1864,29 @@ def annotate_package(doc, package):
         if layer not in doc.layers:doc.layers.add(layer,color=color)
     m=doc.modelspace();sheet=None
     dq=package.get('sheet_info',{}).get('style')=='DQ'
-    if dq:  # bands above the DQ title strip (drawing_styles/DQ.json)
+    details=package['details'];drawn,tall={},set()
+    if dq:  # bands above the DQ title strip (drawing_styles/DQ.json); a detail too tall for one gets a sheet
         from house_style_dq import load_style
         b=load_style()['dt_bands'];band_y,band_h,cell_h=b['y'],b['h'],b['cell_h']
-    else:band_y,band_h,cell_h=[130,1],125,CELL_H
-    for i,d in enumerate(package['details']):
-        if i%PER_SHEET==0:
-            sheet=doc.layouts.new(f'DT-{i//PER_SHEET+1:03d}');sheet.page_setup(size=(420,297),margins=(10,10,10,10))
+        sheets,drawn,tall=_dq_plan(doc,details,b)
+        _renumber_dt(package.get('sheet_numbers'),[f'DT-{s+1:03d}' for s in range(len(sheets))])
+    else:
+        band_y,band_h,cell_h=[130,1],125,CELL_H
+        sheets=[list(range(k,min(k+PER_SHEET,len(details)))) for k in range(0,len(details),PER_SHEET)]
+    slots=[(s,v,i) for s,members in enumerate(sheets) for v,i in enumerate(members)]
+    for s,v,i in slots:
+        d=details[i]
+        if v==0:
+            sheet=doc.layouts.new(f'DT-{s+1:03d}');sheet.page_setup(size=(420,297),margins=(10,10,10,10))
             _a3_title_block(sheet,package,'DETAIL SECTIONS - STONE CLADDING INTERFACES','AS SHOWN')
             sheet.add_text('STONE CLADDING INTERFACES / COORDINATION DRAFT',height=5,dxfattribs={'insert':(0,272),'layer':'GR-SECTION-NOTE'})
             sheet.add_text('HDG STEEL / NO SECONDARY FRAME / NOT FOR CONSTRUCTION',height=2.5,dxfattribs={'insert':(0,266),'layer':'GR-SECTION-RFI'})
             sheet.add_text('Black: stone | Red: U-channel / bracket | Green: frame envelope | Cyan: waterproofing | Magenta: sealant/RFI',height=1.8,dxfattribs={'insert':(0,261)})
-        d['sheet']=sheet.name;d['view']=i%PER_SHEET+1
+        d['sheet']=sheet.name;d['view']=v+1
         # one detail per full-width band, so labels stay readable when plotted.
         # Layout origin = printable-area corner in AutoCAD (A3 with 10 mm margins -> 400 x 277).
-        x=0;y=band_y[i%PER_SHEET];W=400;H=band_h
+        x=0;y=band_y[v];W=400;H=band_h
+        if i in tall:y,H,_=_dq_tall_band(b)
         d['cell']=(x,y,W,H)   # frame of this detail on the sheet (visual_check reads it)
         _rect(sheet,x,y,W,H,'GR-SECTION-NOTE')
         title=f"{d['view']} | {d['side']} | {d['opening_id']}"
@@ -1841,7 +1896,7 @@ def annotate_package(doc, package):
         if d['missing']:
             sheet.add_mtext('RFI - GEOMETRY WITHHELD\\P'+', '.join(d['missing']),dxfattribs={'insert':(x+5,y+H-22),'width':380,'char_height':2.5,'layer':'GR-SECTION-RFI'})
         else:
-            block,scale_n,bounds=_draw_at_standard_scale(doc,d,cell_h);scale=1/scale_n
+            block,scale_n,bounds=drawn[i] if i in drawn else _draw_at_standard_scale(doc,d,cell_h);scale=1/scale_n
             sheet.add_blockref(block.name,(x+4-bounds.extmin.x*scale,y+13-bounds.extmin.y*scale),dxfattribs={'xscale':scale,'yscale':scale})
             m.add_blockref(block.name,((i%4)*1500,-4000-(i//4)*1500))
             v=d['values']
