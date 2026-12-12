@@ -97,7 +97,8 @@ def schedule(parts: List[dict], thickness_mm: float = None, min_stone_mm: float 
 
 
 def quantities(parts: List[dict], fixing: Dict[str, dict], sched: dict) -> List[dict]:
-    """Per part: stated vs drawn area, stones, channel metres, clips; plus a TOTAL row."""
+    """Per part: stated vs drawn area, stones, channel metres, clips (and brackets / anchors when the fixing
+    data carries them, None where withheld as an RFI); plus a TOTAL row."""
     out = []
     per_part = Counter()
     for r in sched['rows']:
@@ -117,4 +118,12 @@ def quantities(parts: List[dict], fixing: Dict[str, dict], sched: dict) -> List[
                  clips=sum(r['clips'] or 0 for r in out), status='-')
     if total['stated_m2']:
         total['difference_pct'] = round((total['drawn_m2'] - total['stated_m2']) / total['stated_m2'] * 100, 2)
+    if any('brackets' in f for f in fixing.values()):   # brackets / anchors (fixing_brackets): None = RFI, withheld
+        for r in out:
+            f = fixing.get(r['part'], {})
+            r['brackets'], r['anchors'] = f.get('brackets'), f.get('anchors')
+        fixed = [r for r in out if r['channel_m'] is not None]
+        known = all(r['brackets'] is not None for r in fixed)
+        total['brackets'] = sum(r['brackets'] for r in fixed) if known else None
+        total['anchors'] = sum(r['anchors'] for r in fixed) if known else None
     return out + [total]

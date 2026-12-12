@@ -175,10 +175,16 @@ def _generate(raw, approval_lookup, output_dir, language='en'):
             if pt['stated_area_m2']:
                 pt['difference_pct']=round((pt['drawn_area_m2']-pt['stated_area_m2'])/pt['stated_area_m2']*100,2)
         systems_by={x['elevation']:x.get('fixing_system') for x in raw['walls']}
-        fix={}
+        fix={};channels_by={}
         for m,pt in zip(sorted(pkg['facade_models'],key=lambda m:m['facade']['id']),parts):
             if systems_by.get(m['facade']['id'],'U_CHANNEL')=='U_CHANNEL':
                 f=fixing_rule(m['panelization']['panels']);fix[pt['part']]=dict(channel_length_m=f['channel_length_m'],clips=f['clips'])
+                channels_by[m['facade']['id']]=(pt['part'],f['channels'])
+        # brackets / anchors on the channels, only from verified project input (fixing_brackets.py); else an RFI
+        import fixing_brackets
+        detail_package['fixing_brackets'],coordination['fixing_rfis']=fixing_brackets.build(raw,{e:c for e,(_,c) in channels_by.items()})
+        for e,(part,_) in channels_by.items():
+            fix[part].update(brackets=detail_package['fixing_brackets'][e]['brackets'],anchors=detail_package['fixing_brackets'][e]['anchors'])
         detail_package['parts_schedule']=stone_schedule(parts,w.stone_thickness_mm.value,max_panel_height_mm=w.max_panel_height_mm)
         detail_package['quantities']=part_quantities(parts,fix,detail_package['parts_schedule'])
     detail_package['view_transforms']=pkg.get('view_transforms',{})

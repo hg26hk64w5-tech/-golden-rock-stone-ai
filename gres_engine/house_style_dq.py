@@ -469,10 +469,12 @@ def parts_sheet(doc, pkg, model, part_no, marks: Dict[str, str], part_name: str 
 
 # ---------------------------------------------------------------- fixing layout
 
-def fixing_sheet(doc, model, part_no, name=None, compare_with=None, part_name=None):
+def fixing_sheet(doc, model, part_no, name=None, compare_with=None, part_name=None, brackets=None):
     """FIXING LAYOUT of one part (like reference sheets 1-12..1-15): panels, U-channels 40 mm wide,
     one clip at every horizontal joint on each channel (mirrored symbols = orientation), channel positions dimensioned (cm),
-    channel length and clip count. compare_with: the reference channel centres for this part."""
+    channel length and clip count. compare_with: the reference channel centres for this part.
+    brackets: this wall's result from fixing_brackets.wall_brackets - a circle (O) on the channel centre line at
+    every bracket and the counts under the drawing, or its RFI line; None (reference import) draws neither."""
     from architectural_massing_v290 import _chain
     from drafting_standards import choose_scale, scale_label
     from fixing_layout import compare, layout, load_rules
@@ -505,6 +507,10 @@ def fixing_sheet(doc, model, part_no, name=None, compare_with=None, part_name=No
         cx, cy = P(f['x'], f['y'])
         lay.add_lwpolyline([(cx - s_, cy - s_ / 2), (cx + s_, cy - s_ / 2), (cx + s_, cy + s_ / 2), (cx - s_, cy + s_ / 2)],
                            close=True, dxfattribs={'layer': 'GR-FIXING'})
+    if brackets is not None:   # brackets from verified input only (fixing_brackets.py): symmetric symbol, no side implied
+        rb = max(0.8, 50 * sc)
+        for b in brackets['positions']:
+            lay.add_circle(P(b['x'], b['y']), rb, dxfattribs={'layer': 'GR-FIXING'})
     # dimension row as on the reference: outer edges, every channel, and the edges of single-channel
     # columns (a strip); the joint between two 2-channel panels is not dimensioned (20 + 20 = 40)
     per_col = {}
@@ -517,10 +523,17 @@ def fixing_sheet(doc, model, part_no, name=None, compare_with=None, part_name=No
     _chain(lay, [x0, x1], sc, ox, P(0, y1)[1], 13)
     _declutter(lay, (P(x0, y0), P(x1, y1)))
     lines = [f'{part_name or f"PART {part_no}"} - FIXING LAYOUT', f'U-CHANNEL {fl["channel_length_m"]:.2f} M  -  {fl["clips"]} CLIPS ({r["fixings_per_point"]} PER POINT)']
+    if brackets is not None:
+        from fixing_brackets import sheet_lines
+        lines += sheet_lines(brackets)
     if compare_with is not None:
         cmp = compare([c['x'] for c in fl['channels']], compare_with)
         lines.append(f'REFERENCE CHANNELS REPRODUCED: {cmp["matched"]}/{cmp["reference"]} ({cmp["recall_pct"]} %) - DIFFERENCES FOR ENGINEER REVIEW')
     _centered(lay, lines, (box[0] + box[2]) / 2, ay0 + 10, 300, (2.5,), 'GR-TITLE')
+    if brackets is not None and brackets['status'] == 'LAID_OUT':   # legend: the bracket symbol
+        lx, ly = ax1 - 60, ay0 + 6
+        lay.add_circle((lx, ly), 1.2, dxfattribs={'layer': 'GR-FIXING'})
+        _text(lay, 'O = BRACKET', (lx + 3, ly - 0.9), 1.8, 'GR-NOTE')
     _text(lay, f'{part_name or model["facade"].get("name") or part_no} - {scale_label(n)} - CHANNEL POSITIONS IN CM - RULE: drawing_styles/DQ_fixing.json',
           (ax0 + 4, ay1 - 6), 2.5, 'GR-TITLE')
     return lay, fl
@@ -579,8 +592,16 @@ def quantities_sheet(doc, qty_rows, name='QT-01'):
     body = [[r['part'], r['sheet'] or '', r['stated_m2'] if r['stated_m2'] is not None else '-', f"{r['drawn_m2']:.2f}",
              '-' if r['difference_pct'] is None else f"{r['difference_pct']:+.2f}", r['stones'],
              '-' if r['channel_m'] is None else f"{r['channel_m']:.2f}", r['clips'] if r['clips'] is not None else '-', r['status']] for r in qty_rows]
+    with_brackets = any('brackets' in r for r in qty_rows)
+    if with_brackets:   # brackets / anchors (fixing_brackets.py): RFI where withheld, '-' where the part has no channels
+        cols = cols[:-1] + [('BRACKETS', 206, 26), ('ANCHORS', 232, 26), ('STATUS', 258, 70)]
+        cell = lambda r, k: r[k] if r.get(k) is not None else ('-' if r['channel_m'] is None else 'RFI')
+        body = [b[:-1] + [cell(r, 'brackets'), cell(r, 'anchors'), b[-1]] for b, r in zip(body, qty_rows)]
     y = _table(lay, cols, body, ax0 + 4, ay1 - 16, row_h=8)
-    notes = ['CHANNEL METRES AND CLIPS BY THE LEARNED FIXING RULE (drawing_styles/DQ_fixing.json); BRACKETS / ANCHORS TO THE WALL: DESIGN PENDING.',
+    bracket_note = ('BRACKETS / ANCHORS COUNTED FROM THE GIVEN TYPE AND SPACING (FL SHEETS); RFI WHERE NOT GIVEN OR NOT VERIFIED.'
+                    if with_brackets and any(r.get('brackets') is not None for r in qty_rows if r['part'] != 'TOTAL')
+                    else 'BRACKETS / ANCHORS TO THE WALL: DESIGN PENDING.')
+    notes = ['CHANNEL METRES AND CLIPS BY THE LEARNED FIXING RULE (drawing_styles/DQ_fixing.json); ' + bracket_note,
              'DRAWN AREA FROM THE REFERENCE PANELS; A PART OUTSIDE 1 % OF ITS STATED AREA IS AN RFI.',
              'ORDER NOTHING BEFORE THE SITE SURVEY AND APPROVAL.']
     for i, n in enumerate(notes):
@@ -630,7 +651,8 @@ def build_sheets(doc, pkg, package):
             package.setdefault('part_titles', {}).update({f'PL-{i:02d}': names[model['facade']['id']], f'FL-{i:02d}': names[model['facade']['id']]})
     for i, model in enumerate(sorted(pkg['facade_models'], key=lambda m: m['facade']['id']), 1):
         if (walls.get(model['facade']['id']) or {}).get('fixing_system', 'U_CHANNEL') == 'U_CHANNEL':
-            fixing_sheet(doc, model, i, part_name=names.get(model['facade']['id']))       # learned U-channel rule (drawing_styles/DQ_fixing.json)
+            fixing_sheet(doc, model, i, part_name=names.get(model['facade']['id']),       # learned U-channel rule (drawing_styles/DQ_fixing.json)
+                         brackets=(package.get('fixing_brackets') or {}).get(model['facade']['id']))
     notes_sheet(doc, package)
     if sched:   # stone schedule (stone = face + its returns) and quantities per wall / part
         schedule_sheets(doc, sched)
