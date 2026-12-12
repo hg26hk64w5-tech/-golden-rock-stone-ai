@@ -13,12 +13,14 @@ from __future__ import annotations
 import collections
 from typing import Any, Dict, List, Optional, Tuple
 
+from drafting_standards import snap_text_height  # ISO 3098 lettering sizes (the drafting audit checks them)
+
 LEGEND_TITLE = 'STONE MARKS ON THIS SHEET'
 # Light ACI tints that stay readable behind black text; cycled if a project has more marks.
 PALETTE = (51, 131, 211, 31, 91, 171, 241, 11, 71, 151, 231, 41, 111, 191, 21, 81, 161, 221, 61, 141, 201,
            1, 3, 4, 5, 6, 30, 40, 50, 70, 90, 110, 130, 150, 170, 190, 210, 230, 250, 8)
 TITLE_X, LEGEND_TOP, LEGEND_BOTTOM, COLUMN_GAP = 694.0, 344.0, 260.0, 66.0
-ROW = 4.5
+ROW = 4.0
 
 
 def mark_colours(package: Dict[str, Any]) -> Dict[str, int]:
@@ -37,15 +39,36 @@ def _outline_of(p, boxes):
     return min(hits, key=lambda b: (b[2] - b[0]) * (b[3] - b[1])) if hits else None
 
 
+def _empty_cell_under(lay, heading: str):
+    """x, top, bottom inside the title-column cell whose heading is `heading`, when nothing but the
+    heading is written in it (the engine draws no key plan); None otherwise."""
+    head = [t for t in lay.query('TEXT[layer=="GR-TEXT"]') if t.dxf.text == heading]
+    if not head:
+        return None
+    hx, hy = head[0].dxf.insert.x, head[0].dxf.insert.y
+    floors = [l.dxf.start.y for l in lay.query('LINE[layer=="GR-BORDER"]')
+              if abs(l.dxf.start.y - l.dxf.end.y) < 1e-6 and min(l.dxf.start.x, l.dxf.end.x) <= hx <= max(l.dxf.start.x, l.dxf.end.x)
+              and l.dxf.start.y < hy]
+    if not floors:
+        return None
+    top, bottom = hy - 6, max(floors) + 1
+    inside = [t for t in lay.query('TEXT') if t is not head[0] and hx - 1 <= t.dxf.insert.x and bottom <= t.dxf.insert.y <= hy + 1]
+    return None if inside else (hx, top, bottom)
+
+
 def _legend_frame(lay) -> Tuple[float, float, float]:
     """x, top, bottom of the free part of the title column, read from the sheet's own notes and
-    REVISION / STATUS heading; the v290 sheet positions when the sheet has neither."""
+    REVISION / STATUS heading. When the notes leave no room (the ISO 7200 title block fills the
+    column), the empty KEY PLAN cell; the v290 sheet positions when the sheet has neither."""
     notes = lay.query('TEXT[layer=="GR-NOTE"]')
     x = min((n.dxf.insert.x for n in notes), default=TITLE_X)
     top = min((n.dxf.insert.y for n in notes), default=LEGEND_TOP + 8) - 8
     rev = [t for t in lay.query('TEXT[layer=="GR-TEXT"]') if t.dxf.text.startswith('REVISION')]
     bottom = rev[0].dxf.insert.y + 12 if rev else LEGEND_BOTTOM
     if top - bottom < 4 * ROW:
+        cell = _empty_cell_under(lay, 'KEY PLAN')
+        if cell and cell[1] - cell[2] >= 4 * ROW:
+            return cell
         top, bottom = LEGEND_TOP, LEGEND_BOTTOM
     return x, top, bottom
 
@@ -76,7 +99,7 @@ def annotate_elevation_marks(doc, package: Dict[str, Any], prefix: str = 'SD-') 
             counts[m] += 1
             p, h = t.dxf.insert, t.dxf.height
             # black and a little larger than the id: the mark is what the fixer reads on the sheet
-            lay.add_text(m, height=h * 1.3, dxfattribs={'layer': 'GR-PANEL-MARK', 'color': 7,
+            lay.add_text(m, height=snap_text_height(h * 1.3), dxfattribs={'layer': 'GR-PANEL-MARK', 'color': 7,
                                                         'insert': (p.x, p.y - h * 1.9)})
             box = _outline_of((p.x, p.y), boxes)
             if box is None:
@@ -94,7 +117,7 @@ def annotate_elevation_marks(doc, package: Dict[str, Any], prefix: str = 'SD-') 
 
 def _legend(lay, marks: List[str], counts, types, colours) -> None:
     x, top, bottom = _legend_frame(lay)
-    lay.add_text(LEGEND_TITLE, height=2.0, dxfattribs={'layer': 'GR-MARK-LEGEND', 'insert': (x, top)})
+    lay.add_text(LEGEND_TITLE, height=2.5, dxfattribs={'layer': 'GR-MARK-LEGEND', 'insert': (x, top)})
     per_column = max(1, int((top - bottom) // ROW) - 1)
     slots = 2 * per_column
     shown: List[Optional[str]] = list(marks)
@@ -104,11 +127,11 @@ def _legend(lay, marks: List[str], counts, types, colours) -> None:
         cx = x + COLUMN_GAP * (i // per_column)
         y = top - ROW * (1 + i % per_column)
         if m is None:
-            lay.add_text(f'+{len(marks) - (slots - 1)} more marks: see the SN schedule', height=1.7,
+            lay.add_text(f'+{len(marks) - (slots - 1)} more marks: see the SN schedule', height=1.8,
                          dxfattribs={'layer': 'GR-MARK-LEGEND', 'insert': (cx, y)})
             continue
         t = types.get(m)
         size = f"{t['width_mm']:g} x {t['height_mm']:g}" if t else 'size RFI'
         _swatch(lay, cx, y - 0.3, colours.get(m, 7))
-        lay.add_text(f'{m}  {size}  x{counts[m]}', height=1.7,
+        lay.add_text(f'{m}  {size}  x{counts[m]}', height=1.8,
                      dxfattribs={'layer': 'GR-MARK-LEGEND', 'insert': (cx + 4.5, y)})

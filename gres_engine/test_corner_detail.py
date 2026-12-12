@@ -92,9 +92,12 @@ class CornerDetail(unittest.TestCase):
         r, _ = run(corner_fixture('BUTT_JOINT'))
         self.assertIn('CORNER_JOINT_UNSUPPORTED', corners(r)[0]['missing'])
 
-    def test_internal_corner_not_guessed(self):
-        r, _ = run(corner_fixture(kind='INTERNAL'))
-        self.assertIn('INTERNAL_CORNER_DETAIL_NOT_IMPLEMENTED', corners(r)[0]['missing'])
+    def test_internal_corner_drawn_as_its_own_type(self):
+        r, doc = run(corner_fixture(kind='INTERNAL'))
+        (d,) = [x for x in r['detail_package']['details'] if x['side'] == 'INTERNAL_CORNER']
+        self.assertEqual(d['missing'], [])
+        texts = [t.dxf.text for t in doc.blocks[d['id']].query('TEXT')]
+        self.assertIn('SECTION: TYPICAL INTERNAL CORNER DETAIL', texts)
 
     def test_corner_on_detail_sheet_and_linked_in_model(self):
         r, doc = run(corner_fixture())

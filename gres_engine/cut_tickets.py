@@ -16,6 +16,8 @@ from typing import Any, Dict, List, Optional
 
 from ezdxf.enums import TextEntityAlignment
 
+from drafting_standards import title_block_fields
+
 EDGES = ('TOP', 'BOTTOM', 'LEFT', 'RIGHT')
 EDGE_OF_SIDE = {'JAMB_LEFT': 'RIGHT', 'JAMB_RIGHT': 'LEFT', 'HEAD': 'BOTTOM', 'SILL': 'TOP',
                 'THRESHOLD': 'TOP', 'BASE': 'TOP', 'WALL_BASE': 'BOTTOM'}
@@ -23,21 +25,37 @@ NO_DETAIL = 'NO DETAIL - EDGE FINISH RFI'
 FINISH_RFI = 'RFI - surface finish not in the input'
 
 
-def edge_of(detail: Dict[str, Any]) -> Optional[str]:
-    if detail['side'] == 'WALL_CORNER':
+# Details that belong to every stone (typical sections, the edge groove and anchor) or sit behind
+# the stone face (fire stop at a slab): listed on the ticket, not drawn on an edge.
+NOT_EDGE_WORK = ('TYPICAL_VERTICAL', 'TYPICAL_HORIZONTAL', 'EDGE_FIXING', 'FIRE_STOP')
+
+
+def edge_of(detail: Dict[str, Any], panel_id: Optional[str] = None) -> Optional[str]:
+    side = detail['side']
+    if side in ('WALL_CORNER', 'INTERNAL_CORNER'):
         return detail.get('corner_position') if detail.get('corner_position') in ('LEFT', 'RIGHT') else None
-    return EDGE_OF_SIDE.get(detail['side'])
+    if side == 'WALL_CROWN':
+        return 'TOP'
+    if side in ('MOVEMENT_JOINT', 'SYSTEM_JUNCTION'):  # the stones on each side of the joint
+        return (detail.get('edge_of_panel') or {}).get(panel_id)
+    return EDGE_OF_SIDE.get(side)
 
 
 def describe(detail: Dict[str, Any]) -> str:
     """The kind of edge work, without which opening it is on: two window heads are the same work.
     Detail ids are kept apart (ticket variant 'details') for traceability."""
     side = detail['side']
-    if side == 'WALL_CORNER':
+    if side in ('WALL_CORNER', 'INTERNAL_CORNER'):
         joint = (detail.get('corner_joint') or 'JOINT RFI').replace('_', ' ')
         text = f"{detail.get('corner_kind', '')} CORNER, {joint}".strip()
     elif side == 'WALL_BASE':
         text = 'WALL BASE / FIRST COURSE'
+    elif side == 'WALL_CROWN':
+        text = f"{(detail.get('crown_kind') or '').replace('_', ' ')} CROWN / TOP COURSE".strip()
+    elif side == 'MOVEMENT_JOINT':
+        text = 'MOVEMENT JOINT'
+    elif side == 'SYSTEM_JUNCTION':
+        text = f"JUNCTION TO {detail.get('adjacent_kind') or 'ADJACENT SYSTEM'}"
     else:
         text = f"{detail.get('opening_kind', 'OPENING')} {side.replace('_', ' ')}"
     return text + (' (RFI)' if detail.get('missing') else '')
@@ -52,7 +70,9 @@ def panel_edges(package: Dict[str, Any]) -> Dict[str, Dict[str, List[tuple]]]:
         edges = {e: [] for e in EDGES}
         for did in row.get('detail_ids', []):
             d = by_id[did]
-            e = edge_of(d)
+            if d['side'] in NOT_EDGE_WORK:
+                continue
+            e = edge_of(d, row['panel_id'])
             if e is None:
                 raise ValueError(f"Cut ticket: cannot place detail side {d['side']} on a stone edge")
             edges[e].append((describe(d), did))
@@ -60,8 +80,15 @@ def panel_edges(package: Dict[str, Any]) -> Dict[str, Dict[str, List[tuple]]]:
     return out
 
 
+def _not_edge_details(package: Dict[str, Any]) -> Dict[str, List[str]]:
+    """panel id -> ids of its details that are not edge work (NOT_EDGE_WORK)."""
+    side = {d['id']: d['side'] for d in package['details']}
+    return {r['panel_id']: [i for i in r.get('detail_ids', []) if side[i] in NOT_EDGE_WORK] for r in package['panels']}
+
+
 def tickets(package: Dict[str, Any], finish: Optional[str] = None) -> List[Dict[str, Any]]:
     edges = panel_edges(package)
+    other = _not_edge_details(package)
     out = []
     for t in package['stone_types']:
         variants: Dict[tuple, Dict[str, Any]] = {}
@@ -71,6 +98,7 @@ def tickets(package: Dict[str, Any], finish: Optional[str] = None) -> List[Dict[
                                               panel_ids=[], details=set()))
             v['panel_ids'].append(pid)
             v['details'].update(did for e in EDGES for _, did in edges[pid][e])
+            v['details'].update(other[pid])
         variants_list = [dict(v, details=sorted(v['details']), quantity=len(v['panel_ids'])) for v in variants.values()]
         open_items = []
         if not finish:
@@ -152,6 +180,21 @@ def _edge_marks(lay, edge: str, works: List[str], x0, y0, sw, sh) -> None:
         lay.add_lwpolyline([a, b], dxfattribs={'layer': 'GR-CT-EDGE', 'const_width': 1.0})
 
 
+def _title_band(lay, info: Dict[str, Any], title: str) -> None:
+    """The package's sheet data (ISO 7200 fields, drafting_standards.title_block_fields) in a band
+    along the bottom of the ticket: drawing number, register sheet number, revision, date, status,
+    scale, drawn, checked. Values not given print as '-'."""
+    f = dict(title_block_fields(info, lay.name, title, 'NTS'))
+    lay.add_line((0, 11), (277, 11), dxfattribs={'layer': 'GR-CT-TEXT'})
+    rows = ([f"DWG NO: {f['DRAWING_NUMBER']}", f"SHEET NO: {f['SHEET']}", f"REV: {f['REVISION']}", f"DATE: {f['DATE_OF_ISSUE']}"],
+            [f"STATUS: {f['STATUS']}", f"SCALE: {f['SCALE']}", f"DRAWN: {f['CREATED_BY']}", f"CHECKED: {f['CHECKED_BY']}"])
+    for y, row in zip((6.5, 1.5), rows):
+        x = 0.0
+        for text in row:
+            lay.add_text(text, height=1.8, dxfattribs={'insert': (x, y), 'layer': 'GR-CT-TEXT'})
+            x += max(len(text) * 1.8 * 1.05 + 6, 62)
+
+
 def annotate_cut_tickets(doc, package, finish: Optional[str] = None, project: Optional[str] = None,
                          revision: Optional[str] = None, issued: Optional[date] = None) -> None:
     """One A4 landscape layout per mark (CT-ST-xx): the stone outline with its real dimensions,
@@ -164,12 +207,14 @@ def annotate_cut_tickets(doc, package, finish: Optional[str] = None, project: Op
             doc.layers.add(layer, color=color)
     issued = issued or datetime.now(timezone.utc).date()
     all_tickets = tickets(package, finish)
+    info = package.get('sheet_info') or {}
+    dq = info.get('style') == 'DQ'
     for sheet_no, t in enumerate(all_tickets, 1):
         lay = doc.layouts.new(f"CT-{t['mark']}")
         lay.page_setup(size=(297, 210), margins=(10, 10, 10, 10))
         txt = lambda s, x, y, h=2.5, layer='GR-CT-TEXT': lay.add_text(s, height=h, dxfattribs={'insert': (x, y), 'layer': layer})
-        txt(f"CUT TICKET {t['mark']}", 0, 182, 6)
-        txt('DRAFT - NOT FOR CUTTING - SITE SURVEY AND APPROVAL PENDING', 0, 175, 3, 'GR-CT-RFI')
+        txt(f"CUT TICKET {t['mark']}", 0, 182, 5)
+        txt('DRAFT - NOT FOR CUTTING - SITE SURVEY AND APPROVAL PENDING', 0, 175, 2.5, 'GR-CT-RFI')
         # title strip, top right
         lay.add_lwpolyline([(188, 165), (277, 165), (277, 190), (188, 190)], close=True, dxfattribs={'layer': 'GR-CT-TEXT'})
         strip = [('PROJECT', project or 'RFI - project name not given'),
@@ -177,8 +222,10 @@ def annotate_cut_tickets(doc, package, finish: Optional[str] = None, project: Op
                  ('SHEET', f'{sheet_no} / {len(all_tickets)}'), ('DATE', issued.isoformat())]
         for n, (label, value) in enumerate(strip):
             y = 185 - n * 6
-            txt(label, 190, y, 2)
-            txt(value, 212, y, 2.2, 'GR-CT-RFI' if value.startswith('RFI') else 'GR-CT-TEXT')
+            txt(label, 190, y, 1.8)
+            txt(value, 212, y, 2.5, 'GR-CT-RFI' if value.startswith('RFI') else 'GR-CT-TEXT')
+        if not dq:  # a DQ sheet gets the house title strip instead (house_style_dq.finish_cut_ticket)
+            _title_band(lay, info, f"CUT TICKET {t['mark']}")
         # sketch: proportional rectangle inside a 95 x 75 box, real sizes dimensioned
         w, h = t['width_mm'], t['height_mm']
         k = min(95 / w, 75 / h)
@@ -192,12 +239,12 @@ def annotate_cut_tickets(doc, package, finish: Optional[str] = None, project: Op
         v0 = t['variants'][0]['edges']
         for e in EDGES:
             _edge_marks(lay, e, v0[e], x0, y0, sw, sh)
-        txt('TOP: ' + '; '.join(v0['TOP']), x0, y0 + sh + 3, 2)
-        txt('BOTTOM: ' + '; '.join(v0['BOTTOM']), x0, y0 - 16, 2)
-        lay.add_mtext('LEFT: ' + '; '.join(v0['LEFT']), dxfattribs={'insert': (0, y0 + sh), 'width': 26, 'char_height': 2,
+        txt('TOP: ' + '; '.join(v0['TOP']), x0, y0 + sh + 3, 1.8)
+        txt('BOTTOM: ' + '; '.join(v0['BOTTOM']), x0, y0 - 16, 1.8)
+        lay.add_mtext('LEFT: ' + '; '.join(v0['LEFT']), dxfattribs={'insert': (0, y0 + sh), 'width': 26, 'char_height': 1.8,
                                                                      'layer': 'GR-CT-TEXT'})
         lay.add_mtext('RIGHT: ' + '; '.join(v0['RIGHT']), dxfattribs={'insert': (x0 + sw + 3, y0 + sh), 'width': 46,
-                                                                       'char_height': 2, 'layer': 'GR-CT-TEXT'})
+                                                                       'char_height': 1.8, 'layer': 'GR-CT-TEXT'})
         done_m, open_m = edge_lengths(t)
         rows = [('MATERIAL', t['material']), ('FINISH', t['finish'] or FINISH_RFI),
                 ('THICKNESS mm', f"{t['thickness_mm']:g}"), ('W x H mm', f"{w:g} x {h:g}"),
@@ -205,24 +252,28 @@ def annotate_cut_tickets(doc, package, finish: Optional[str] = None, project: Op
                 ('EDGE VARIANTS', str(len(t['variants']))),
                 ('EDGE WORK m', f'{done_m:.2f}'), ('EDGE RFI m', f'{open_m:.2f}')]
         for n, (k_, v) in enumerate(rows):
-            txt(k_, 190, 156 - n * 6.5)
+            txt(k_, 190, 156 - n * 6.5, 1.8)
             red = v == FINISH_RFI or (k_ == 'EDGE RFI m' and open_m > 0)
-            txt(v, 225, 156 - n * 6.5, 2.5, 'GR-CT-RFI' if red else 'GR-CT-TEXT')
+            vh = 2.5 if len(v) * 2.5 * 1.05 <= 277 - 225 else 1.8  # a long value (the finish RFI) steps down
+            txt(v, min(225, 277 - len(v) * vh * 1.05), 156 - n * 6.5, vh, 'GR-CT-RFI' if red else 'GR-CT-TEXT')
         # legend
         ly = 92
         lay.add_lwpolyline([(190, ly + 1), (200, ly + 1)], dxfattribs={'layer': 'GR-CT-TEXT', 'color': 3, 'const_width': 1.0})
-        txt('EDGE WORK FROM DETAILS', 203, ly, 2)
+        txt('EDGE WORK FROM DETAILS', 203, ly, 1.8)
         for i in range(3):
             lay.add_circle((190 + i * 5, ly - 5), 0.6, dxfattribs={'layer': 'GR-CT-TEXT', 'color': 6})
-        txt('NO CONFIRMED FINISH (RFI)', 203, ly - 6, 2, 'GR-CT-RFI')
+        txt('NO CONFIRMED FINISH (RFI)', 203, ly - 6, 1.8, 'GR-CT-RFI')
         txt('EDGE m: ALL PIECES OF THIS MARK', 190, ly - 12, 1.8)
         if len(t['variants']) == 1:
             listing = 'PANELS: ' + ', '.join(t['panel_ids'])
         else:  # several edge layouts: the sketch shows variant 1, every variant is listed in full
             listing = '\\P'.join(f"VARIANT {i} x{v['quantity']}: " + ' | '.join(f"{e}: {'; '.join(v['edges'][e])}" for e in EDGES)
                                   + ' - ' + ', '.join(v['panel_ids']) for i, v in enumerate(t['variants'], 1))
-            txt('SKETCH SHOWS VARIANT 1', x0, y0 + sh + 9, 2, 'GR-CT-RFI')
+            txt('SKETCH SHOWS VARIANT 1', x0, y0 + sh + 9, 1.8, 'GR-CT-RFI')
         listing = 'DETAILS: ' + ', '.join(sorted({d for v in t['variants'] for d in v['details']}) or ['none']) + '\\P' + listing
-        lay.add_mtext(listing, dxfattribs={'insert': (0, 45), 'width': 277, 'char_height': 2, 'layer': 'GR-CT-TEXT'})
+        lay.add_mtext(listing, dxfattribs={'insert': (0, 45), 'width': 277, 'char_height': 1.8, 'layer': 'GR-CT-TEXT'})
         lay.add_mtext('OPEN ITEMS:\\P' + '\\P'.join(t['open_items'] or ['none']),
-                      dxfattribs={'insert': (0, 25), 'width': 277, 'char_height': 2.2, 'layer': 'GR-CT-RFI'})
+                      dxfattribs={'insert': (0, 31), 'width': 277, 'char_height': 2.5, 'layer': 'GR-CT-RFI'})
+        if dq:
+            from house_style_dq import finish_cut_ticket
+            finish_cut_ticket(doc, lay, info, t['mark'])
