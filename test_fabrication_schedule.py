@@ -14,8 +14,9 @@ from profile_cutting import ProfileCuttingRequest
 
 # A complete U-channel wall (same as test_cladding.BASE): 3200 x 2100 on a 2500 x 1400 slab.
 BASE = {'system': 'U', 'u_channel_count': 3, 'width_mm': 3200, 'height_mm': 2100, 'dimensions_verified': True,
-        'material': {'name': 'Travertine', 'slabs': [{'width_mm': 2500, 'height_mm': 1400}], 'kerf_mm': 3,
-                     'edge_trim_mm': 10},
+        'material': {'name': 'Travertine', 'slabs': [{'width_mm': 2500, 'height_mm': 1400}], 'thickness_mm': 20,
+                     'kerf_mm': 3, 'edge_trim_mm': 10},
+        'connection': {'support_face_from_wall_mm': 110},
         'survey': {'datum': 'Grid A, positive outward', 'wall_offsets_mm': [-10, 0, 8],
                    'cavity_reference': 'waterproofing_face', 'bracket_projection_mm': 100,
                    'projection_approved': True, 'adjustment_capacity_mm': 18}}
