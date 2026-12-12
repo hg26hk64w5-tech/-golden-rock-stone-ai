@@ -132,8 +132,9 @@ def wall_brackets(s, channels: List[dict], label: str) -> dict:
     if short:
         e2 = 2 * spec['end_distance_mm']
         out['short_channels'] = short
+        xs = ', '.join(f"{c['x']:g}" for c in short[:8]) + (' ...' if len(short) > 8 else '')
         out['questions'] = [f'{label}: {len(short)} channel(s) not longer than 2 x end_distance_mm ({e2:g} mm), at '
-                            f'{", ".join(f"{c["x"]:g}" for c in short[:8])}{" ..." if len(short) > 8 else ""} mm from the part edge - '
+                            f'{xs} mm from the part edge - '
                             'how are these channels fixed (bracket positions or a different end distance)?']
         out['sheet_line'] = (f'{SUBJECT}: RFI - {len(short)} CHANNEL(S) NOT LONGER THAN 2 x END DISTANCE '
                              f'({e2 / 10:g} CM) - COUNT WITHHELD')
