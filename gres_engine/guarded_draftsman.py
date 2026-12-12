@@ -34,6 +34,7 @@ def _sheet_numbers(raw,pkg,detail_package,coordination):
         order+=(['FX-01'] if detail_package.get('fixing_schedule') else [])+['NT-01','GN-01']
         rows=len(detail_package['parts_schedule']['rows'])
         order+=[f'SN-{i:02d}' for i in range(1,max(1,math.ceil(rows/26))+1)]+['QT-01']
+        order+=[p['name'] for p in detail_package.get('coping_pages') or []]  # coping runs (house_style_dq.coping_pages)
         order+=[f"SV-{w['elevation']}" for w in sorted(raw['walls'],key=lambda w:w['elevation'])]
         order+=[f'RFI-{i:02d}' for i in range(1,math.ceil(pending/11)+1)]
         order+=_cut_ticket_sheets(detail_package)
@@ -181,6 +182,12 @@ def _generate(raw, approval_lookup, output_dir, language='en'):
                 f=fixing_rule(m['panelization']['panels']);fix[pt['part']]=dict(channel_length_m=f['channel_length_m'],clips=f['clips'])
         detail_package['parts_schedule']=stone_schedule(parts,w.stone_thickness_mm.value,max_panel_height_mm=w.max_panel_height_mm)
         detail_package['quantities']=part_quantities(parts,fix,detail_package['parts_schedule'])
+        if 'copings' in raw:  # horizontal coping runs (parapet / pool): sets with missing data are withheld as RFIs
+            import coping_runs
+            from house_style_dq import coping_pages
+            detail_package['copings']=coping_runs.build(raw['copings'])
+            detail_package['coping_quantities']=coping_runs.quantities(detail_package['copings'])
+            detail_package['coping_pages']=coping_pages(detail_package['copings'])
     detail_package['view_transforms']=pkg.get('view_transforms',{})
     # Title-block data per project (the company on the drawing is the project's own);
     # anything not given prints as '-'. Sheets are numbered by group: 1-1, 1-2 ...
@@ -259,5 +266,6 @@ def _generate(raw, approval_lookup, output_dir, language='en'):
         (['SECTION_DETAILS_PENDING'] if coordination['section_rfi_count'] else []) +
         (['VISUAL_CHECK_RETURNED'] if visual_check['status']!='PASS' else []) +
         (['ENGINEER_REVIEW_BLOCK'] if engineer_review['blocked'] else [])+issue_blockers+
+        (['COPING_DATA_MISSING'] if (detail_package.get('copings') or {}).get('withheld') else [])+
         (['EXPLICIT_PANELS_OVER_SIZE_LIMIT'] if geometry_qa.get('explicit_warnings') else []),
         approval_id=raw['approval_id'])

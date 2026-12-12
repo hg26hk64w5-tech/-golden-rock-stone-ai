@@ -16,7 +16,7 @@ from ezdxf import bbox
 
 MIN_TEXT_MM = 1.8          # smallest plotted text accepted on an A3 sheet
 OVERLAP_FRACTION = 0.15    # share of the smaller text box that may be covered before it is a clash
-SHEET_PREFIXES = ('DT-', 'GN-', 'SN-', 'SV-')
+SHEET_PREFIXES = ('DT-', 'GN-', 'SN-', 'SV-', 'CP-')
 OWNER = 'DRAFTSMAN'
 
 

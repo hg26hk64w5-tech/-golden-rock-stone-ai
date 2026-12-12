@@ -576,7 +576,7 @@ def schedule_sheets(doc, sched, per_page=26):
     return names
 
 
-def quantities_sheet(doc, qty_rows, name='QT-01'):
+def quantities_sheet(doc, qty_rows, name='QT-01', coping_rows=None):
     st = load_style()
     ax0, ay0, ax1, ay1 = st['drawing_area']
     lay = new_sheet(doc, name)
@@ -592,7 +592,200 @@ def quantities_sheet(doc, qty_rows, name='QT-01'):
              'ORDER NOTHING BEFORE THE SITE SURVEY AND APPROVAL.']
     for i, n in enumerate(notes):
         _text(lay, n, (ax0 + 4, y - 8 - 5 * i), 1.8, 'GR-NOTE')
+    if coping_rows and len(coping_rows) > 1:   # coping sets (coping_runs): running metres per set
+        _coping_quantities(lay, coping_rows, y - 8 - 5 * len(notes) - 6, ax0, ay0)
     return lay
+
+
+def _coping_quantities(lay, rows, y, ax0, ay0):
+    from drafting_standards import fmt_length
+    _text(lay, 'COPING - RUNNING METRES (RM) PER SET - DRAFT', (ax0 + 4, y - 4), 2.5, 'GR-TITLE')
+    cols = [('SET', 0, 22), ('KIND', 22, 24), ('MATERIAL', 46, 30), ('W CM', 76, 18), ('THK MM', 94, 20), ('RUNS', 114, 16),
+            ('PIECES', 130, 20), ('RUN RM', 150, 24), ('STATUS', 174, 50)]
+    dash = lambda v, f=str: '-' if v is None else f(v)
+    body = [[r['set'], dash(r['kind']), dash(r['material_code']), dash(r['width_mm'], lambda v: fmt_length(v, DQ_RULES())),
+             dash(r['thickness_mm'], lambda v: f'{v:g}'), dash(r['runs']), dash(r['pieces']), dash(r['rm'], lambda v: f'{v:.2f}'),
+             r['status']] for r in rows]
+    room = max(1, int((y - 14 - (ay0 + 10)) / 7))
+    if len(body) > room:   # never runs off the sheet: the rest is on the CP sheets
+        body = body[:room - 1] + [body[-1]]
+    end = _table(lay, cols, body, ax0 + 4, y - 12)
+    _text(lay, 'RUN RM = VERIFIED RUN LENGTHS (STONE + JOINTS). PIECES AND MARKS PER SET ON THE CP SHEETS. A SET WITH MISSING DATA IS WITHHELD (RFI).',
+          (ax0 + 4, end - 5), 1.8, 'GR-NOTE')
+
+
+# ---------------------------------------------------------------- coping runs (CP)
+
+CP_TOP_GAP = 12.0       # header line above the first run
+CP_STRIP_DROP = 21.0    # block top -> strip top (run label, overall and piece dimension rows)
+CP_BELOW = 10.0         # strip bottom -> next block (marks below a thin strip, gap)
+
+
+def _cp_area():
+    ax0, ay0, ax1, ay1 = load_style()['drawing_area']
+    return ax0 + 6, ay0 + 4, ax1 - 6, ay1 - CP_TOP_GAP
+
+
+def _cp_text_w(p):
+    from drafting_standards import fmt_length
+    return max(len(fmt_length(p['length_mm'], DQ_RULES())), len(p['mark'])) * 1.8 * 1.05 + 1.5
+
+
+def _coping_scale(s, width):
+    """One standard scale per set: the whole longest run on one row if the longest pieces can then
+    hold their dimension (cm) and mark; otherwise the largest scale where they fit, runs wrapped.
+    A shorter cut piece never sets the scale: its value / mark move off the piece instead."""
+    from drafting_standards import choose_scale
+    rules = DQ_RULES()
+    n0 = choose_scale(width / max(r['length_mm'] for r in s['runs']))
+    longest = max((p for r in s['runs'] for p in r['pieces']), key=lambda p: p['length_mm'])
+    need = _cp_text_w(longest) / longest['length_mm']
+    fits = [v for v in rules['scales']['series'] if 1 / v >= need]
+    n_text = max(fits) if fits else rules['scales']['series'][0]
+    return min(n0, n_text)
+
+
+def _coping_rows(s, n, width):
+    rows = []
+    for r in s['runs']:
+        parts, cur = [], []
+        for p in r['pieces']:
+            if cur and (p['end_mm'] - cur[0]['start_mm']) / n > width:
+                parts.append(cur)
+                cur = []
+            cur.append(p)
+        parts.append(cur)
+        for k, ps in enumerate(parts, 1):
+            rows.append(dict(run=r, pieces=ps, part=k, parts=len(parts)))
+    return rows
+
+
+def coping_pages(copings: dict) -> List[dict]:
+    """The CP sheet plan (names, titles, what goes where), computed before drawing so the sheets
+    are numbered in the group. Each ready set starts a sheet; withheld sets are listed last."""
+    from coping_runs import set_schedule
+    if not copings or not copings.get('sets'):
+        return []
+    x0, bottom, x1, top = _cp_area()
+    pages = []
+
+    def new(title, set_id=None, n=None):
+        pages.append(dict(name=f'CP-{len(pages) + 1:02d}', title=title, set_id=set_id, scale_n=n, items=[]))
+        return top
+
+    for s in (s for s in copings['sets'] if s['status'] == 'READY'):
+        n = _coping_scale(s, x1 - x0)
+        strip = s['coping_width_mm'] / n
+        y = new(s['name'], s['id'], n)
+        for row in _coping_rows(s, n, x1 - x0):
+            h = CP_STRIP_DROP + strip + CP_BELOW
+            if y - h < bottom and pages[-1]['items']:
+                y = new(s['name'], s['id'], n)
+            pages[-1]['items'].append(dict(kind='row', y=y, row=row))
+            y -= h
+        rows = set_schedule(copings, s['id'])
+        i = 0
+        while i < len(rows):
+            room = int((y - bottom - 17 - 18) / 7)
+            if room < 1:
+                y = new(s['name'], s['id'], n)
+                continue
+            chunk = rows[i:i + room]
+            i += len(chunk)
+            pages[-1]['items'].append(dict(kind='schedule', y=y, rows=chunk, last=i >= len(rows)))
+            y -= 17 + 7 * len(chunk) + (18 if i >= len(rows) else 4)
+    if copings['withheld']:
+        lines = [(3.5, 'GR-TITLE', 'COPING SETS WITHHELD - RFI (NOTHING DRAWN FOR THESE SETS)')]
+        for w in copings['withheld']:
+            lines.append((2.5, 'GR-RFI', f"{w['id']}{(' ' + w['name']) if w.get('name') else ''} - RFI - WITHHELD"))
+            for q in w['questions']:
+                h, parts = _fit_lines(q, x1 - x0 - 6, (1.8,))
+                lines += [(h, 'GR-NOTE', p) for p in parts]
+        y = new('RFI - WITHHELD')
+        for h, layer, t in lines:
+            if y - h * 2 < bottom:
+                y = new('RFI - WITHHELD')
+            pages[-1]['items'].append(dict(kind='text', y=y - h, h=h, layer=layer, text=t))
+            y -= h * 2
+    return pages
+
+
+def _coping_row(lay, s, row, y, n, x0):
+    from architectural_massing_v290 import _chain
+    from drafting_standards import fmt_length
+    rules = DQ_RULES()
+    sc = 1 / n
+    r, ps = row['run'], row['pieces']
+    origin = x0 - ps[0]['start_mm'] * sc
+    P = lambda v: origin + v * sc
+    top = y - CP_STRIP_DROP
+    bot = top - s['coping_width_mm'] * sc
+    label = f"RUN {r['id']} - {fmt_length(r['length_mm'], rules)} CM - {len(r['pieces'])} PIECES"
+    if row['parts'] > 1:
+        label += f" - ROW {row['part']} OF {row['parts']}"
+    _text(lay, label, (x0, y - 2.5), 2.5, 'GR-TITLE')
+    _rect(lay, P(ps[0]['start_mm']), bot, P(ps[-1]['end_mm']), top, 'GR-STONE')
+    inside = top - bot >= 4
+    for p in ps:
+        a, b = P(p['start_mm']), P(p['end_mm'])
+        _rect(lay, a, bot, b, top, 'GR-JOINT')
+        _chain(lay, [p['start_mm'], p['end_mm']], sc, origin, top, 7)
+        narrow = _cp_text_w(p) > b - a   # a short cut piece: its mark on a second row under the strip
+        if inside and not narrow:
+            _text(lay, p['mark'], ((a + b) / 2, (top + bot) / 2), 1.8, 'GR-PANEL-MARK', 'MC')
+        else:
+            _text(lay, p['mark'], ((a + b) / 2, bot - 1.2 - (3.0 if narrow else 0)), 1.8, 'GR-PANEL-MARK', 'TC')
+    if row['parts'] == 1:   # the run overall (a wrapped run states it in its label)
+        _chain(lay, [0, r['length_mm']], sc, origin, top, 13)
+
+
+def _coping_schedule(lay, s, item, x0):
+    from drafting_standards import fmt_length
+    rules = DQ_RULES()
+    y = item['y']
+    _text(lay, f"COPING SCHEDULE - {s['name']}", (x0, y - 4), 2.5, 'GR-TITLE')
+    cols = [('MARK', 0, 22), ('KIND', 22, 24), ('MATERIAL', 46, 30), ('W x L CM', 76, 40), ('THK MM', 116, 20),
+            ('QTY', 136, 16), ('STONE M', 152, 24)]
+    body = [[r['mark'], r['kind'], r['material_code'], f"{fmt_length(r['width_mm'], rules)} x {fmt_length(r['length_mm'], rules)}",
+             f"{r['thickness_mm']:g}", r['qty'], f"{r['rm']:.2f}"] for r in item['rows']]
+    end = _table(lay, cols, body, x0, y - 12)
+    if item['last']:
+        _text(lay, f"{s['name']}: RUN LENGTH {s['run_rm']:.2f} RM ({len(s['runs'])} RUNS) = STONE {s['stone_m']:.2f} M "
+                   f"({s['pieces']} PIECES) + {s['joints']} JOINTS x {s['joint_mm']:g} MM ({s['joints_m']:.2f} M)", (x0, end - 6), 2.5, 'GR-TITLE')
+        _text(lay, f"PIECES: {s['piece_layout'].replace('_', ' ')} UP TO {fmt_length(s['max_piece_length_mm'], rules)} CM, "
+                   f"SHORTEST {fmt_length(s['shortest_piece_mm'], rules)} CM. JOINTS ONLY BETWEEN PIECES; "
+                   'RUN ENDS (ABUTMENT, CORNER, MITRE) NOT MODELLED - CONFIRM ON SITE. ONE MARK PER IDENTICAL PIECE.', (x0, end - 11), 1.8, 'GR-NOTE')
+        _text(lay, 'SECTION OF THE COPING: SEE THE COPING DETAIL. DRAFT - ORDER NOTHING BEFORE THE SITE SURVEY AND APPROVAL.', (x0, end - 15), 1.8, 'GR-NOTE')
+
+
+def coping_sheets(doc, package):
+    """CP-nn: every run of a ready coping set as a strip of its pieces at one standard scale, each
+    piece dimensioned (cm) and marked, the run overall, the set's schedule and RM total."""
+    from drafting_standards import scale_label
+    pages = package.get('coping_pages') or []
+    sets = {s['id']: s for s in (package.get('copings') or {}).get('sets', [])}
+    x0, _, _, _ = _cp_area()
+    ax0, _, _, ay1 = load_style()['drawing_area']
+    for page in pages:
+        lay = new_sheet(doc, page['name'])
+        package.setdefault('part_titles', {})[page['name']] = page['title']
+        s = sets.get(page['set_id'])
+        if s is not None:
+            _text(lay, f"{s['name']} - {s['kind']} COPING - {s['material_code']} - WIDTH {_cm(s['coping_width_mm'])} CM, "
+                       f"{s['thickness_mm']:g} MM THICK - {scale_label(page['scale_n'])} - DIMENSIONS IN CM", (ax0 + 4, ay1 - 6), 2.5, 'GR-TITLE')
+        for it in page['items']:
+            if it['kind'] == 'row':
+                _coping_row(lay, s, it['row'], it['y'], page['scale_n'], x0)
+            elif it['kind'] == 'schedule':
+                _coping_schedule(lay, s, it, x0)
+            else:
+                _text(lay, it['text'], (x0, it['y']), it['h'], it['layer'])
+    return [p['name'] for p in pages]
+
+
+def _cm(mm):
+    from drafting_standards import fmt_length
+    return fmt_length(mm, DQ_RULES())
 
 
 # ---------------------------------------------------------------- notes
@@ -641,7 +834,8 @@ def build_sheets(doc, pkg, package):
     notes_sheet(doc, package)
     if sched:   # stone schedule (stone = face + its returns) and quantities per wall / part
         schedule_sheets(doc, sched)
-        quantities_sheet(doc, package.get('quantities') or [])
+        quantities_sheet(doc, package.get('quantities') or [], coping_rows=package.get('coping_quantities'))
+    coping_sheets(doc, package)   # horizontal coping runs (coping_runs), when the project gives any
     package['view_transforms'] = pkg.get('view_transforms', {})
 
 
@@ -658,7 +852,7 @@ def finish_sheets(doc, package):
         if name in ('Model', 'Layout1'):
             continue
         prefix = name.split('-')[0]
-        if prefix not in ('HL', 'PL', 'FL', 'NT') and not (prefix in ('SN', 'QT') and package.get('parts_schedule')):
+        if prefix not in ('HL', 'PL', 'FL', 'NT', 'CP') and not (prefix in ('SN', 'QT') and package.get('parts_schedule')):
             ents = [e for e in lay if e.dxftype() != 'VIEWPORT']
             lay.page_setup(size=(420, 297), margins=(0, 0, 0, 0))
             for e in ents:
@@ -666,7 +860,9 @@ def finish_sheets(doc, package):
         title = titles['HL'] if prefix == 'HL' and package.get('hl_generic') else titles.get(name, titles.get(prefix, ['Wall Finish']))
         if prefix in ('PL', 'FL'):
             title = titles[prefix] + [(package.get('part_titles') or {}).get(name) or f'PART {int(name.split("-")[1])}']
-        frame_and_strip(doc, lay, package['sheet_info'], title, 'AS SHOWN' if prefix in ('HL', 'PL', 'DT') else '-')
+        if prefix == 'CP':
+            title = titles[prefix] + [(package.get('part_titles') or {}).get(name) or '-']
+        frame_and_strip(doc, lay, package['sheet_info'], title, 'AS SHOWN' if prefix in ('HL', 'PL', 'DT', 'CP') else '-')
 
 
 def finish_cut_ticket(doc, lay, info: dict, mark: str):
