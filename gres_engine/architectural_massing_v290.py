@@ -221,7 +221,10 @@ def _elevation_arch(sp,pkg,model,box,title):
     for lv in pkg['levels']:
         yy=lv.get('y_mm')
         if yy is not None and y0<=yy<=y1:
-            py=oy+yy*sc; _line(sp,(ox+x0*sc-12,py),(ox+x1*sc,py),'GR-LEVEL'); _txt(sp,f"{lv.get('name')} {format_level(lv.get('value_m'))}",(ox+x0*sc-26,py+2),1.8,'GR-LEVEL')
+            # label left of the dimension column (chain values and the overall height end about 20 mm
+            # left of the facade), so longer values (mm) never print on it
+            lbl=f"{lv.get('name')} {format_level(lv.get('value_m'))}";lx=ox+x0*sc-22-len(lbl)*1.8*1.05
+            py=oy+yy*sc; _line(sp,(lx,py),(ox+x1*sc,py),'GR-LEVEL'); _txt(sp,lbl,(lx,py+2),1.8,'GR-LEVEL')
 
 def export_architectural_dxf(pkg,path):
     import ezdxf
